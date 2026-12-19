@@ -1,0 +1,179 @@
+// ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
+import 'dart:async';
+import 'dart:html' as html;
+
+const _storageKey = 'shixue_data_v1';
+
+Future<String?> readData() async {
+  try {
+    return html.window.localStorage[_storageKey];
+  } catch (_) {
+    return null;
+  }
+}
+
+String? readDataSync() {
+  try {
+    return html.window.localStorage[_storageKey];
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 写入 localStorage；超出浏览器配额等异常会抛出，由状态层提示用户
+Future<void> writeData(String text) async {
+  try {
+    html.window.localStorage[_storageKey] = text;
+  } catch (_) {
+    throw StateError('本地存储写入失败（浏览器空间不足或已禁用存储，可清理旧记录后重试）');
+  }
+}
+
+Future<void> clearData() async {
+  try {
+    html.window.localStorage.remove(_storageKey);
+  } catch (_) {}
+}
+
+Future<html.File?> _chooseFile(String accept, {bool capture = false}) {
+  final completer = Completer<html.File?>();
+  final input = html.FileUploadInputElement()
+    ..accept = accept
+    ..style.display = 'none';
+  if (capture) input.setAttribute('capture', 'environment');
+
+  var done = false;
+  StreamSubscription<html.Event>? focusSub;
+  Timer? focusTimer;
+  Timer? maxTimer;
+
+  void cleanup() {
+    focusTimer?.cancel();
+    maxTimer?.cancel();
+    focusSub?.cancel();
+    try {
+      input.remove();
+    } catch (_) {}
+  }
+
+  void finish(html.File? file) {
+    if (done) return;
+    done = true;
+    cleanup();
+    if (!completer.isCompleted) completer.complete(file);
+  }
+
+  input.onChange.listen((_) {
+    final files = input.files;
+    finish(files != null && files.isNotEmpty ? files.first : null);
+  });
+  // 浏览器文件选择框的 cancel 事件（Chrome 113+ / Safari 16+）
+  try {
+    html.EventStreamProvider<html.Event>('cancel').forTarget(input).listen((_) => finish(null));
+  } catch (_) {}
+  // 兜底：用户点「取消」后窗口重新获得焦点，但不会触发 change 事件；
+  // 稍等片刻确认没有选中文件就结束 Future 并清理隐藏 input。
+  focusSub = html.window.onFocus.listen((_) {
+    focusTimer?.cancel();
+    focusTimer = Timer(const Duration(milliseconds: 600), () {
+      if (done) return;
+      final files = input.files;
+      if (files == null || files.isEmpty) finish(null);
+    });
+  });
+  maxTimer = Timer(const Duration(minutes: 5), () => finish(null));
+
+  html.document.body?.append(input);
+  input.click();
+  return completer.future;
+}
+
+Future<String?> pickImage(String source) async {
+  try {
+    final file = await _chooseFile('image/*', capture: source == 'camera');
+    if (file == null) return null;
+    return await _readImageAsDataUrl(file);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<String?> _readImageAsDataUrl(html.File file) async {
+  final reader = html.FileReader();
+  final completer = Completer<String>();
+  reader.onLoadEnd.listen((_) {
+    final r = reader.result;
+    completer.complete(r is String ? r : '');
+  });
+  reader.onError.listen((_) {
+    if (!completer.isCompleted) completer.complete('');
+  });
+  reader.readAsDataUrl(file);
+  final data = await completer.future;
+  if (data.isEmpty) return null;
+
+  // 压缩到长边 1280 以内，控制本地存储与请求体体积
+  try {
+    final img = html.ImageElement();
+    final loaded = Completer<void>();
+    img.onLoad.first.then((_) {
+      if (!loaded.isCompleted) loaded.complete();
+    });
+    img.onError.first.then((_) {
+      if (!loaded.isCompleted) loaded.complete();
+    });
+    img.src = data;
+    await loaded.future.timeout(const Duration(seconds: 8));
+    final w = img.naturalWidth;
+    final h = img.naturalHeight;
+    if (w <= 0 || h <= 0) return data;
+    final side = w > h ? w : h;
+    if (side <= 1280) return data;
+    final scale = 1280 / side;
+    final canvas = html.CanvasElement(
+      width: (w * scale).round(),
+      height: (h * scale).round(),
+    );
+    canvas.context2D.drawImageScaled(img, 0, 0, canvas.width!, canvas.height!);
+    return canvas.toDataUrl('image/jpeg', 0.82);
+  } catch (_) {
+    return data;
+  }
+}
+
+Future<String?> exportFile(String name, String content) async {
+  try {
+    final blob = html.Blob([content], 'application/json;charset=utf-8');
+    final url = html.Url.createObjectUrlFromBlob(blob);
+    final anchor = html.AnchorElement(href: url)
+      ..download = name
+      ..style.display = 'none';
+    html.document.body?.append(anchor);
+    anchor.click();
+    anchor.remove();
+    Timer(const Duration(seconds: 1), () => html.Url.revokeObjectUrl(url));
+    return '浏览器下载/$name';
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<String?> importFile() async {
+  try {
+    final file = await _chooseFile('.json,application/json');
+    if (file == null) return null;
+    final reader = html.FileReader();
+    final completer = Completer<String?>();
+    reader.onLoadEnd.listen((_) {
+      final r = reader.result;
+      completer.complete(r is String ? r : null);
+    });
+    reader.onError.listen((_) {
+      if (!completer.isCompleted) completer.complete(null);
+    });
+    reader.readAsText(file, 'utf-8');
+    return await completer.future;
+  } catch (_) {
+    return null;
+  }
+}

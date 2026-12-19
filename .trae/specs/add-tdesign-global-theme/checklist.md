@@ -1,0 +1,12 @@
+- [x] `pubspec.yaml` 已加入 `tdesign_flutter: ^1.1.2`，`environment.sdk` 已调整为 `>=3.8.0 <4.0.0`，`flutter pub get` 成功无冲突
+- [x] 全局 TDesign 主题同时包含浅色 `shixue` 与深色 `shixueDark` 两套 token
+- [x] 品牌色深色为 `#04D99A`、浅色为 `#05A97E`，与现有 `Accent` 青绿一致
+- [x] 背景、容器、文字、边框、错误/警告色按 `spec.md` 映射表对齐现有 `C` 色值
+- [x] 字体、圆角、间距、字号未覆盖，沿用 TDesign 默认 token
+- [x] 仅以 `ThemeExtension` 合并 TDesign 主题，未用 `TThemeBuilder.light/dark` 直接替换 `MaterialApp.theme`
+- [x] 现有 `ThemeData` 的 `brightness`、`scaffoldBackgroundColor`、`canvasColor`、`primaryColor`、`colorScheme`、`textSelectionTheme`、`splashColor`、`highlightColor`、`materialTapTargetSize`、`pageTransitionsTheme` 保持不变
+- [x] `C`、`Accent`、`kAccents`、`ts()` 及现有页面 widget 代码未被修改
+- [x] 深色 / 浅色 / 跟随系统切换时注入的 `TThemeData` 与 `app.isDark` 同步
+- [x] TDesign 组件无需额外 `TDTheme` 包裹即可通过 `context.tTheme` 读取自定义主题并正常渲染
+- [x] 新增 `test/tdesign_theme_test.dart` 覆盖 token 映射、现有主题字段不变、模式同步与组件渲染
+- [x] `flutter analyze` 无新增错误；`flutter test` 本次新增与主题相关测试全部通过（全量测试 2 项既有失败：`choice_sheet_test.dart`、`tablet_layout_test.dart` 断言 `daily.dart` 字号 17 而现有代码为 14，与本次改动无关）

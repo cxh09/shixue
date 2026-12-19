@@ -1,0 +1,368 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:shixue_ai/chat.dart';
+import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/models.dart';
+import 'package:shixue_ai/overlays.dart';
+import 'package:shixue_ai/responsive.dart';
+import 'package:shixue_ai/scan.dart';
+import 'package:shixue_ai/shell.dart';
+import 'package:shixue_ai/state.dart';
+import 'package:shixue_ai/tabs/daily.dart';
+import 'package:shixue_ai/widgets.dart';
+
+Future<AppState> bootTablet(WidgetTester tester,
+    {Size logical = const Size(1280, 800)}) async {
+  tester.view.physicalSize = logical * 2;
+  tester.view.devicePixelRatio = 2.0;
+  addTearDown(tester.view.reset);
+  final app = AppState();
+  await tester.pumpWidget(ShixueApp(app));
+  await tester.pump(const Duration(milliseconds: 350));
+  return app;
+}
+
+Future<void> settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('平板横屏：使用左侧导航栏，四个 Tab 切换正常且无溢出',
+      (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsNothing);
+    expect(find.byKey(const ValueKey('rail-ask')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-home')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-correct')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rail-mine')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('rail-home')));
+    await settle(tester);
+    expect(app.tab, 'home');
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('rail-ask')));
+    await settle(tester);
+    expect(app.tab, 'ask');
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('rail-mine')));
+    await settle(tester);
+    expect(app.tab, 'mine');
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('rail-correct')));
+    await settle(tester);
+    expect(app.tab, 'correct');
+    expect(tester.takeException(), isNull);
+
+    app.dispose();
+  });
+
+  testWidgets('手机横屏不误入平板宽屏布局', (WidgetTester tester) async {
+    final app = await bootTablet(tester, logical: const Size(844, 390));
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsNothing);
+    expect(tester.takeException(), isNull);
+    app.dispose();
+  });
+
+  testWidgets('平板竖屏：保留底部 Tab 但内容宽度受约束', (WidgetTester tester) async {
+    final app = await bootTablet(tester, logical: const Size(800, 1280));
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsNothing);
+    expect(tester.takeException(), isNull);
+    app.dispose();
+  });
+
+  testWidgets('平板横屏抽屉：主页面随抽屉一起右移，点蒙层可关闭',
+      (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+    final page = find.byType(RootTabs);
+    expect(tester.getTopLeft(page).dx, closeTo(0, 0.5));
+
+    // 抽屉面板宽 340（封顶），打开后主页面同步右移整幅面板宽度，与面板贴合无间隙
+    final panelW = drawerPanelWidth(1280);
+    expect(panelW, 340);
+    app.drawerOpen = true;
+    app.touch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final mid = tester.getTopLeft(page).dx;
+    expect(mid, greaterThan(20));
+    expect(mid, lessThan(panelW - 5));
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(find.byKey(const ValueKey('drawer-panel')), findsOneWidget);
+    expect(tester.getTopLeft(page).dx, closeTo(panelW, 0.5));
+
+    await tester.tapAt(const Offset(1000, 400));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(app.drawerOpen, isFalse);
+    expect(find.byKey(const ValueKey('drawer-panel')), findsNothing);
+    expect(tester.getTopLeft(page).dx, closeTo(0, 0.5));
+    expect(tester.takeException(), isNull);
+
+    app.dispose();
+  });
+
+  testWidgets('平板横屏：答疑推荐问题两列、用户气泡与函数图限宽',
+      (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+    app.switchTab('ask');
+    await settle(tester);
+
+    // 内容列宽与「编辑资料」设置页一致（720），左右留白对称
+    final frame = tester.widget<MaxWidthFrame>(find
+        .ancestor(of: find.text('推荐提问'), matching: find.byType(MaxWidthFrame))
+        .first);
+    expect(frame.maxWidth, kSheetMaxWidth);
+
+    // 首屏四条推荐问题为两列布局：前两条在同一行
+    final p1 = tester.getTopLeft(find.text('用导数判断单调性的步骤是什么？'));
+    final p2 = tester.getTopLeft(find.text('如何绘制二次函数 y=x²-2x-3 的图像？'));
+    expect(p1.dy, closeTo(p2.dy, 1.0));
+    expect(p1.dx, lessThan(p2.dx));
+    expect(tester.takeException(), isNull);
+
+    // 长文本用户气泡与函数图像均有最大宽度
+    app.ask.messages.add(ChatMsg(role: 'user', text: '请详细讲一下这道函数题。' * 8));
+    app.ask.messages.add(ChatMsg(role: 'ai', text: '这是函数图像。', plot: 'quad'));
+    app.touch();
+    await settle(tester);
+    final bubble = find.byType(UserBubble);
+    expect(bubble, findsOneWidget);
+    final bubbleBox = find
+        .descendant(of: bubble, matching: find.byType(ConstrainedBox))
+        .first;
+    expect(tester.getSize(bubbleBox).width, lessThanOrEqualTo(620.5));
+    final plot = find.byType(PlotCard);
+    expect(plot, findsOneWidget);
+    final plotBox = find
+        .descendant(of: plot, matching: find.byType(ConstrainedBox))
+        .first;
+    expect(tester.getSize(plotBox).width, lessThanOrEqualTo(420.5));
+    expect(tester.takeException(), isNull);
+
+    app.dispose();
+  });
+
+  testWidgets('平板横屏：每日题卡两列，顶部分段控件固定宽度并居中',
+      (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+    app.switchTab('home');
+    await settle(tester);
+
+    final q1 = tester.getTopLeft(find.text('已知函数 f(x) = x³ − 3x，求 f(x) 的单调区间与极值。'));
+    final q2 = tester.getTopLeft(find.text('求函数 y = ln(2x + 1) 的导数，并求曲线在 x = 0 处的切线方程。'));
+    expect(q1.dy, closeTo(q2.dy, 1.0));
+    expect(q1.dx, lessThan(q2.dx));
+    expect(tester.takeException(), isNull);
+
+    // 分段控件固定宽 168 并在内容区居中；每日页顶部不再显示「拾学 AI」入口
+    final daily = find.byType(DailyTab);
+    final sw = find.byKey(const ValueKey('daily-sub-switch'));
+    expect(tester.getSize(sw).width, 168);
+    expect(tester.getCenter(sw).dx, closeTo(tester.getCenter(daily).dx, 0.5));
+    expect(find.descendant(of: daily, matching: find.text('拾学 AI')), findsNothing);
+
+    // 刷新入口位于「今日推荐」标题行内（随列表滚动），不悬浮在题卡操作之上
+    final refresh = find.byKey(const ValueKey('daily-refresh'));
+    expect(refresh, findsOneWidget);
+    expect(tester.getTopLeft(refresh).dy, lessThan(q1.dy));
+
+    // 直接点击切换，不再弹出选择面板
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is Text && w.data == '薄弱点' && w.style?.fontSize == 14));
+    await settle(tester);
+    expect(find.byType(ButtonStrip), findsNothing);
+    expect(app.dailySub, 'weak');
+    expect(tester.getSize(sw).width, 168);
+    expect(tester.takeException(), isNull);
+
+    app.dispose();
+  });
+
+  testWidgets('平板横屏：助教首页三入口并排，无溢出', (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+    // 内容列宽与「编辑资料」设置页一致（720），三格在 688 宽内容区内并排均分
+    final frame = tester.widget<MaxWidthFrame>(find
+        .ancestor(of: find.text('单题批改'), matching: find.byType(MaxWidthFrame))
+        .first);
+    expect(frame.maxWidth, kSheetMaxWidth);
+    final tile = find
+        .ancestor(of: find.text('单题批改'), matching: find.byType(Container))
+        .first;
+    expect(tester.getSize(tile).width, closeTo((kSheetMaxWidth - 32 - 24) / 3, 1.0));
+    final a = tester.getTopLeft(find.text('单题批改'));
+    final b = tester.getTopLeft(find.text('整卷批改'));
+    final c = tester.getTopLeft(find.text('每日一题'));
+    expect(a.dy, closeTo(b.dy, 1.0));
+    expect(b.dy, closeTo(c.dy, 1.0));
+    expect(a.dx, lessThan(b.dx));
+    expect(b.dx, lessThan(c.dx));
+    // 首页只保留三个功能入口，不再展示会话式文案、操作栏、全部产物与底部输入条
+    expect(find.textContaining('把不会的题'), findsNothing);
+    expect(find.textContaining('全部产物'), findsNothing);
+    expect(find.textContaining('输入题目，或拍照批改'), findsNothing);
+    expect(tester.takeException(), isNull);
+    app.dispose();
+  });
+
+  testWidgets('平板横屏：单题/整卷输入页双栏，报告页双栏，讲题页限宽',
+      (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+
+    // 单题输入页
+    app.goCorrect('single');
+    await settle(tester);
+    expect(find.text('单题答疑'), findsWidgets);
+    final qPhoto = tester.getTopLeft(find.text('题目照片'));
+    final answerLabel = tester.getTopLeft(find.text('你的作答'));
+    final questionLabel = tester.getTopLeft(find.text('题目'));
+    expect(answerLabel.dx, greaterThan(qPhoto.dx));
+    expect(answerLabel.dx, greaterThan(questionLabel.dx));
+    expect(answerLabel.dy, lessThan(questionLabel.dy));
+    final startBtn = find.widgetWithText(CtaBtn, '开始批改');
+    expect(startBtn, findsOneWidget);
+    expect(tester.getSize(startBtn).width, lessThanOrEqualTo(420.5));
+    expect(tester.takeException(), isNull);
+
+    // 整卷输入页
+    app.setCorrectMode('exam');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final ea = tester.getTopLeft(find.text('作答内容'));
+    final er = tester.getTopLeft(find.text('评分回执 / 评分标准'));
+    expect(er.dx, greaterThan(ea.dx));
+    expect(tester.takeException(), isNull);
+
+    // 单题报告页
+    app.setCorrectMode('single');
+    await tester.pump(const Duration(milliseconds: 200));
+    app.goCorrect('single');
+    await tester.pump(const Duration(milliseconds: 450));
+    app.fillSampleForCurrent();
+    final f = app.runSingle();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await f;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(app.correctView, 'report');
+    final errCard = tester.getTopLeft(find.text('错因分析'));
+    final similarCard = tester.getTopLeft(find.text('相似题 · 举一反三'));
+    expect(similarCard.dx, greaterThan(errCard.dx));
+    expect(tester.getSize(find.widgetWithText(CtaBtn, '开始讲题')).width,
+        lessThanOrEqualTo(420.5));
+    expect(tester.takeException(), isNull);
+
+    // 讲题页
+    app.startTutor();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('AI 讲题'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 整卷报告页
+    app.backToIdle();
+    await tester.pump(const Duration(milliseconds: 450));
+    app.goCorrect('exam');
+    await tester.pump(const Duration(milliseconds: 450));
+    app.fillSampleForCurrent();
+    final f2 = app.runExam();
+    await tester.pump(const Duration(milliseconds: 1200));
+    await f2;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(app.correctView, 'report');
+    final score = tester.getTopLeft(find.text('各小题分数'));
+    final cause = tester.getTopLeft(find.text('错因一览'));
+    expect(cause.dx, greaterThan(score.dx));
+    expect(tester.takeException(), isNull);
+
+    await tester.pump(const Duration(seconds: 4));
+    app.dispose();
+  });
+
+  testWidgets('平板横屏：我的页与手机端一致竖直单列，设置页与表单限宽', (WidgetTester tester) async {
+    final app = await bootTablet(tester);
+    app.switchTab('mine');
+    await settle(tester);
+    // 内容列宽与「编辑资料」设置页一致（720），卡片宽 688 且左右留白对称
+    final frame = tester.widget<MaxWidthFrame>(find
+        .ancestor(of: find.text('高三学习者'), matching: find.byType(MaxWidthFrame))
+        .first);
+    expect(frame.maxWidth, kSheetMaxWidth);
+    final profileCard = find
+        .ancestor(of: find.text('高三学习者'), matching: find.byType(CardBox))
+        .first;
+    expect(tester.getSize(profileCard).width, closeTo(kSheetMaxWidth - 32, 1.0));
+    final profile = tester.getTopLeft(find.text('高三学习者'));
+    final appearance = tester.getTopLeft(find.text('外观模式'));
+    final about = tester.getTopLeft(find.text('关于软件'));
+    expect(appearance.dy, greaterThan(profile.dy));
+    expect(about.dy, greaterThan(appearance.dy));
+    expect(tester.takeException(), isNull);
+
+    app.openSheet('settings');
+    await settle(tester);
+    expect(find.text('模型接入'), findsOneWidget);
+    final input = find.byType(MInput).first;
+    expect(tester.getSize(input).width, lessThanOrEqualTo(720.5));
+    expect(tester.takeException(), isNull);
+
+    for (final name in ['accent', 'profile', 'products', 'data']) {
+      app.closeSheet();
+      await settle(tester);
+      app.openSheet(name);
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    }
+
+    app.dispose();
+  });
+
+  testWidgets('平板横屏：扫码结果卡片限宽，语音浮层按钮宽度固定',
+      (WidgetTester tester) async {
+    final app = AppState();
+    app.onScanDetect('这是一段二维码文字');
+    await tester.pumpWidget(MaterialApp(
+      home: AppScope(
+        app: app,
+        child: Scaffold(body: Stack(children: [ScanResultPanel(app)])),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('scan-result-card')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const ValueKey('scan-result-card'))).width,
+        lessThanOrEqualTo(560.5));
+    app.dispose();
+
+    final app2 = await bootTablet(tester);
+    app2.voice
+      ..active = true
+      ..phase = 'ready'
+      ..target = 'ask';
+    app2.touch();
+    await settle(tester);
+    final cancel = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == '取消');
+    final done =
+        find.byWidgetPredicate((w) => w is Semantics && w.properties.label == '完成');
+    expect(cancel, findsOneWidget);
+    expect(done, findsOneWidget);
+    expect(tester.getSize(cancel).width, closeTo(240, 0.5));
+    expect(tester.getSize(done).width, closeTo(240, 0.5));
+    expect(tester.takeException(), isNull);
+
+    app2.cancelVoice();
+    await settle(tester);
+    app2.dispose();
+  });
+}

@@ -1,0 +1,177 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/overlays.dart';
+import 'package:shixue_ai/shell.dart';
+import 'package:shixue_ai/state.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('侧边栏动画：面板滑入 + 主页面同速平移，关闭后复位', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await tester.runAsync(() async {
+      await app.init();
+    });
+    await tester.pumpWidget(ShixueApp(app));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    final page = find.byType(RootTabs);
+    expect(page, findsOneWidget);
+    expect(find.byType(DrawerOverlay), findsOneWidget);
+    // 关闭状态：抽屉内容不在树中，主页面没有偏移
+    expect(find.byKey(const ValueKey('drawer-panel')), findsNothing);
+    expect(tester.getTopLeft(page).dx, 0);
+
+    final panelW = drawerPanelWidth(390); // 327.6
+    final maxShift = panelW * kDrawerPageShiftRatio; // 327.6（与面板同宽、同速）
+
+    // 打开：中途页面已在向右移动但尚未到终点
+    app.drawerOpen = true;
+    app.touch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final mid = tester.getTopLeft(page).dx;
+    expect(mid, greaterThan(20));
+    expect(mid, lessThan(maxShift - 5));
+    // 抽屉面板内容已在树中
+    expect(find.byKey(const ValueKey('drawer-panel')), findsOneWidget);
+    // 抽屉只保留对话记录，不再重复底部 Tab 的置顶入口
+    expect(find.text('置顶'), findsNothing);
+    expect(find.text('自主答疑'), findsNothing);
+
+    // 打开完成：页面停在「面板宽度 × 0.9」处（面板右缘压住页面左缘一小条）
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getTopLeft(page).dx, closeTo(maxShift, 0.5));
+    // 页面被整体裁出屏幕右侧（宽度不变，仅平移）
+    expect(tester.getSize(page).width, closeTo(390, 0.5));
+
+    // 关闭：页面从左往右回位，结束后抽屉移除
+    app.drawerOpen = false;
+    app.touch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 140));
+    final closing = tester.getTopLeft(page).dx;
+    expect(closing, lessThan(maxShift));
+    expect(closing, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getTopLeft(page).dx, 0);
+    expect(find.byKey(const ValueKey('drawer-panel')), findsNothing);
+
+    await tester.pump(const Duration(seconds: 5));
+    app.dispose();
+  });
+
+  test('抽屉动画曲线与位移比例', () {
+    // 打开曲线：起步快、尾巴长，且在 0/1 处端点正确、全程单调
+    expect(easeDrawer(0), 0);
+    expect(easeDrawer(1), closeTo(1, 1e-6));
+    expect(easeDrawer(0.15), greaterThan(0.35));
+    expect(easeDrawer(0.3), greaterThan(easeDrawer(0.15)));
+    expect(easeDrawer(0.6), greaterThan(easeDrawer(0.3)));
+    expect(easeDrawer(0.6), lessThan(1));
+    // 关闭曲线（closing=true）：先快后慢收回——前半程快速落下，后半程缓慢贴回
+    expect(easeDrawer(1, closing: true), closeTo(1, 1e-6));
+    expect(easeDrawer(0, closing: true), closeTo(0, 1e-6));
+    expect(easeDrawer(0.75, closing: true), lessThan(0.5));
+    expect(
+      easeDrawer(0.75, closing: true) - easeDrawer(0.5, closing: true),
+      greaterThan(easeDrawer(0.25, closing: true) - easeDrawer(0, closing: true)),
+    );
+    expect(easeDrawer(1, closing: true), greaterThan(easeDrawer(0.75, closing: true)));
+    expect(easeDrawer(0.75, closing: true), greaterThan(easeDrawer(0.5, closing: true)));
+    expect(easeDrawer(0.5, closing: true), greaterThan(easeDrawer(0.25, closing: true)));
+    expect(easeDrawer(0.25, closing: true), greaterThan(easeDrawer(0, closing: true)));
+    // 主页面与面板 1:1 同速平移：位移量与面板宽度完全相等
+    expect(kDrawerPageShiftRatio, 1.0);
+    expect(drawerPanelWidth(390) * kDrawerPageShiftRatio, closeTo(drawerPanelWidth(390), 0.001));
+    expect(drawerPanelWidth(390), closeTo(327.6, 0.01));
+    expect(drawerPanelWidth(500), 340); // 大屏封顶
+  });
+
+
+  testWidgets('侧边栏可以跟手划出 / 划回，页面与面板同速移动', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await tester.runAsync(() async {
+      await app.init();
+    });
+    await tester.pumpWidget(ShixueApp(app));
+    await tester.pump(const Duration(milliseconds: 350));
+    final page = find.byType(RootTabs);
+    final panelW = drawerPanelWidth(390);
+    final maxShift = panelW * kDrawerPageShiftRatio;
+
+    // 从左侧起手向右拖：页面位移跟随手指，不直接跳满
+    final g = await tester.startGesture(const Offset(60, 400));
+    await tester.pump();
+    await g.moveBy(const Offset(40, 0));
+    await tester.pump(const Duration(milliseconds: 40));
+    await g.moveBy(const Offset(120, 0));
+    await tester.pump(const Duration(milliseconds: 40));
+    final dragging = tester.getTopLeft(page).dx;
+    expect(dragging, greaterThan(40));
+    expect(dragging, lessThan(maxShift - 20));
+    // 1:1 跟手：手势触发后第二次拖动 120px，页面位移与面板同步走满 120px
+    expect(dragging, closeTo(120, 2));
+    expect(find.byKey(const ValueKey('drawer-panel')), findsOneWidget);
+
+    // 松手：位移过半直接吸附到打开位置
+    await g.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.getTopLeft(page).dx, closeTo(maxShift, 0.5));
+    expect(app.drawerOpen, isTrue);
+
+    // 从右往左划回：中途跟手，松手回到关闭态
+    final g2 = await tester.startGesture(const Offset(320, 400));
+    await tester.pump();
+    await g2.moveBy(const Offset(-60, 0));
+    await tester.pump(const Duration(milliseconds: 40));
+    await g2.moveBy(const Offset(-260, 0));
+    await tester.pump(const Duration(milliseconds: 40));
+    final back = tester.getTopLeft(page).dx;
+    expect(back, greaterThan(0));
+    expect(back, lessThan(maxShift - 20));
+    await g2.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.getTopLeft(page).dx, 0);
+    expect(app.drawerOpen, isFalse);
+    expect(find.byKey(const ValueKey('drawer-panel')), findsNothing);
+
+    // 助教页与答疑页判定一致：关闭状态下从右侧起手右滑同样拉出抽屉
+    final g3 = await tester.startGesture(const Offset(210, 400));
+    await tester.pump();
+    await g3.moveBy(const Offset(20, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await g3.moveBy(const Offset(140, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await g3.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(app.drawerOpen, isTrue);
+    expect(tester.getTopLeft(page).dx, greaterThan(0));
+
+    // 关闭抽屉后切到「我的」：非对话区域仍保持左 30% 起手限制，从右侧右滑不误触发
+    app.drawerOpen = false;
+    app.touch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    app.switchTab('mine');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.dragFrom(const Offset(320, 400), const Offset(60, 0));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(app.drawerOpen, isFalse);
+    expect(tester.getTopLeft(page).dx, 0);
+
+    await tester.pump(const Duration(seconds: 5));
+    app.dispose();
+  });
+}

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="拾学 AI · 高中生的错题助教">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="拾学 AI">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>拾学 AI</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body { margin: 0; background: #111112; }
+    html.light, html.light body { background: #F2F2F5; }
+  </style>
+  <script>
+    // 在 Flutter 启动前同步读取已保存的主题，浅色用户首帧不再闪深色
+    (function () {
+      try {
+        var raw = localStorage.getItem('shixue_data_v1');
+        if (raw) {
+          var data = JSON.parse(raw);
+          if (data && data.settings && data.settings.theme === 'light') {
+            document.documentElement.className = 'light';
+          }
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <!-- Flutter 3.24+ 推荐的启动方式：flutter build web 会自动生成 flutter_bootstrap.js -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
