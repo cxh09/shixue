@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'ime/ime_host.dart';
 import 'responsive.dart';
 import 'shell.dart';
 import 'store.dart';
@@ -51,6 +52,7 @@ class ShixueApp extends StatelessWidget {
         C.setDark(dark);
         final accent = app.accent;
         final bg = C.bg;
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
           statusBarColor: Colors.transparent,
           statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
@@ -61,7 +63,6 @@ class ShixueApp extends StatelessWidget {
           systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
           systemNavigationBarContrastEnforced: false,
         ));
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         return MaterialApp(
           title: '拾学 AI',
           debugShowCheckedModeBanner: false,
@@ -104,6 +105,20 @@ class ShixueApp extends StatelessWidget {
               },
             ),
           ), dark: dark),
+          // 全局消除 half-leading：TextStyle.height 会把额外行高推到首行 ascent 上方，
+          // 使单行文字在居中容器（标题、按钮、键盘按键、统计数字等）里视觉偏上。
+          // 用 merge 继承 MaterialApp 已有的文字样式，只覆盖 textHeightBehavior，
+          // 让 height 仅影响行间距、不再推挤字形——一处配置覆盖全应用所有文字。
+          builder: (context, child) => DefaultTextStyle.merge(
+            textHeightBehavior: const TextHeightBehavior(
+              applyHeightToFirstAscent: false,
+              applyHeightToLastDescent: false,
+            ),
+            child: ImeHost(
+              app: app,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          ),
           home: AppScope(
             app: app,
             child: _OrientationGate(

@@ -84,16 +84,85 @@ final ExamForm kSampleExam = ExamForm(
 );
 
 const List<Map<String, String>> kDailyPoolRaw = [
-  {'id': 'q1', 'kp': '导数与单调性', 'stem': '已知函数 f(x) = x³ − 3x，求 f(x) 的单调区间与极值。', 'level': '★★★☆☆', 'time': '6 分钟'},
-  {'id': 'q2', 'kp': '复合函数求导', 'stem': '求函数 y = ln(2x + 1) 的导数，并求曲线在 x = 0 处的切线方程。', 'level': '★★☆☆☆', 'time': '5 分钟'},
-  {'id': 'q3', 'kp': '数列·错位相减', 'stem': '已知数列 {aₙ} 满足 aₙ = (2n − 1)·2ⁿ，求其前 n 项和 Sₙ。', 'level': '★★★★☆', 'time': '8 分钟'},
-  {'id': 'q4', 'kp': '立体几何·线面角', 'stem': '在正方体 ABCD-A₁B₁C₁D₁ 中，求直线 A₁C 与平面 ABCD 所成角的正弦值。', 'level': '★★★☆☆', 'time': '6 分钟'},
-  {'id': 'q5', 'kp': '解三角形', 'stem': '在 △ABC 中，a = 2，b = √3，B = 60°，求角 A 与边 c。', 'level': '★★☆☆☆', 'time': '5 分钟'},
-  {'id': 'q6', 'kp': '含参分类讨论', 'stem': '讨论函数 f(x) = x³ − 3ax + 1（a∈R）在 R 上的单调性。', 'level': '★★★★☆', 'time': '9 分钟'},
+  {'id': 'q1', 'subject': '数学', 'kp': '导数与单调性', 'stem': '已知函数 f(x) = x³ − 3x，求 f(x) 的单调区间与极值。', 'level': '★★★☆☆', 'time': '6 分钟', 'answer': "f'(x)=3x²−3=3(x−1)(x+1)。递增区间 (−∞,−1) 与 (1,+∞)，递减区间 (−1,1)；极大值 f(−1)=2，极小值 f(1)=−2。", 'analysis': '先求导并因式分解，再由导数符号判断单调性，注意区间之间用「，」并列而非并集。'},
+  {'id': 'q2', 'subject': '数学', 'kp': '复合函数求导', 'stem': '求函数 y = ln(2x + 1) 的导数，并求曲线在 x = 0 处的切线方程。', 'level': '★★☆☆☆', 'time': '5 分钟', 'answer': "y'=2/(2x+1)，y'(0)=2，y(0)=0，切线为 y=2x。", 'analysis': '复合函数求导需乘内层导数；切线方程用点斜式 y−y₀=k(x−x₀)。'},
+  {'id': 'q3', 'subject': '数学', 'kp': '数列·错位相减', 'stem': '已知数列 {aₙ} 满足 aₙ = (2n − 1)·2ⁿ，求其前 n 项和 Sₙ。', 'level': '★★★★☆', 'time': '8 分钟', 'answer': 'Sₙ = (2n − 3)·2ⁿ⁺¹ + 6。', 'analysis': '错位相减：写出 Sₙ 与 2Sₙ 两式，作差后中间部分是 n−1 项等比数列，最后代 n=1 检验。'},
+  {'id': 'q4', 'subject': '数学', 'kp': '立体几何·线面角', 'stem': '在正方体 ABCD-A₁B₁C₁D₁ 中，求直线 A₁C 与平面 ABCD 所成角的正弦值。', 'level': '★★★☆☆', 'time': '6 分钟', 'answer': '设棱长 1，A₁C 在底面投影为 AC，sinθ = AA₁/A₁C = 1/√3 = √3/3。', 'analysis': '找线在平面内的射影，构造直角三角形，注意求的是正弦还是余弦。'},
+  {'id': 'q5', 'subject': '数学', 'kp': '解三角形', 'stem': '在 △ABC 中，a = 2，b = √3，B = 60°，求角 A 与边 c。', 'level': '★★☆☆☆', 'time': '5 分钟', 'answer': '由正弦定理 sinA = a·sinB/b = 2·(√3/2)/√3 = 1，故 A=90°；c = √(a²−b²) = 1。', 'analysis': '正弦定理可求角，注意判断解的个数；本题 sinA=1 只有一解。'},
+  {'id': 'q6', 'subject': '数学', 'kp': '含参分类讨论', 'stem': '讨论函数 f(x) = x³ − 3ax + 1（a∈R）在 R 上的单调性。', 'level': '★★★★☆', 'time': '9 分钟', 'answer': "f'(x)=3(x²−a)。a≤0 时 f'≥0，R 上递增；a>0 时递增区间 (−∞,−√a)、(√a,+∞)，递减区间 (−√a,√a)。", 'analysis': '含参问题先讨论最高次项与参数符号，a≤0 与 a>0 情形不同，别漏 a=0。'},
+  {'id': 'q7', 'subject': '数学', 'kp': '三角恒等变换', 'stem': '已知 sinα = 3/5，α∈(π/2,π)，求 sin2α 与 cos2α。', 'level': '★★☆☆☆', 'time': '5 分钟', 'answer': 'cosα = −4/5；sin2α = 2sinαcosα = −24/25；cos2α = cos²α−sin²α = 7/25。', 'analysis': '先由象限定 cosα 符号，再套二倍角公式。'},
+  {'id': 'q8', 'subject': '数学', 'kp': '圆锥曲线·离心率', 'stem': '椭圆 x²/25 + y²/9 = 1 的离心率是多少？', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': 'a=5，b=3，c=√(25−9)=4，e=c/a=4/5。', 'analysis': '先确定 a 是长半轴，再用 c²=a²−b² 求 c。'},
+  {'id': 'q9', 'subject': '数学', 'kp': '概率·条件概率', 'stem': '袋中 3 红 2 白，不放回取两次，已知第一次取红，求第二次也取红的概率。', 'level': '★★★☆☆', 'time': '6 分钟', 'answer': '第一次取红后剩 2 红 2 白，故 P = 2/4 = 1/2。', 'analysis': '条件概率可直接缩减样本空间，不必套公式。'},
+  {'id': 'q10', 'subject': '数学', 'kp': '不等式·基本不等式', 'stem': '当 x>0 时，求 y = x + 4/x 的最小值。', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': 'y ≥ 2√(x·4/x) = 4，当 x=2 时取等号，最小值 4。', 'analysis': '基本不等式要求「一正二定三相等」，需验证等号成立条件。'},
+  {'id': 'q11', 'subject': '物理', 'kp': '牛顿第二定律', 'stem': '质量 2kg 的物体在水平面上受 10N 水平拉力，摩擦力 2N，求加速度。', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': '合力 F=10−2=8N，a=F/m=4 m/s²。', 'analysis': '先画受力图求合外力，再套 F=ma，注意摩擦力方向与单位。'},
+  {'id': 'q12', 'subject': '物理', 'kp': '匀变速直线运动', 'stem': '汽车以 20m/s 行驶，刹车加速度大小 5m/s²，求刹车距离。', 'level': '★★★☆☆', 'time': '5 分钟', 'answer': '由 v²−v₀²=2as，0−400=2(−5)s，得 s=40m。', 'analysis': '刹车问题先求停止时间，避免公式套用超出运动阶段。'},
+  {'id': 'q13', 'subject': '物理', 'kp': '电场强度', 'stem': '点电荷 Q=2×10⁻⁶C，求距其 0.3m 处的电场强度（k=9×10⁹）。', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': 'E=kQ/r²=9×10⁹×2×10⁻⁶/0.09=2×10⁵ N/C。', 'analysis': '注意 r 要平方、单位统一为国际单位。'},
+  {'id': 'q14', 'subject': '物理', 'kp': '机械能守恒', 'stem': '质量 1kg 小球从 5m 高处自由下落，落地时动能是多少？（g=10）', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': 'mgh=1×10×5=50J，落地动能 50J。', 'analysis': '自由落体只有重力做功，机械能守恒，可直接用 mgh 求动能。'},
+  {'id': 'q15', 'subject': '化学', 'kp': '物质的量', 'stem': '标准状况下 11.2L CO₂ 的物质的量是多少？', 'level': '★☆☆☆☆', 'time': '3 分钟', 'answer': 'n=V/Vm=11.2/22.4=0.5 mol。', 'analysis': '标准状况气体摩尔体积 22.4 L/mol，注意适用条件。'},
+  {'id': 'q16', 'subject': '化学', 'kp': '氧化还原反应', 'stem': '配平：Fe²⁺ + MnO₄⁻ + H⁺ → Fe³⁺ + Mn²⁺ + H₂O', 'level': '★★★☆☆', 'time': '6 分钟', 'answer': '5Fe²⁺ + MnO₄⁻ + 8H⁺ → 5Fe³⁺ + Mn²⁺ + 4H₂O。', 'analysis': '先标化合价变化，得失电子守恒，再配电荷与氢氧。'},
+  {'id': 'q17', 'subject': '化学', 'kp': '化学平衡', 'stem': 'N₂+3H₂⇌2NH₃ 达平衡后增大压强，平衡向哪移动？', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': '向正反应方向（气体分子数减少方向）移动。', 'analysis': '勒夏特列原理：增大压强平衡向气体分子数减少方向移动。'},
+  {'id': 'q18', 'subject': '生物', 'kp': '细胞呼吸', 'stem': '有氧呼吸三个阶段分别发生在细胞的什么部位？', 'level': '★★☆☆☆', 'time': '4 分钟', 'answer': '糖酵解在细胞质基质，三羧酸循环在线粒体基质，氧化磷酸化在线粒体内膜。', 'analysis': '按「质—基—膜」顺序记忆三阶段场所。'},
+  {'id': 'q19', 'subject': '生物', 'kp': '遗传·分离定律', 'stem': 'Aa×Aa 杂交，子代中显性性状个体所占比例是多少？', 'level': '★☆☆☆☆', 'time': '3 分钟', 'answer': '基因型比 1AA:2Aa:1aa，显性性状占 3/4。', 'analysis': '画棋盘格，注意题目问的是表现型还是基因型。'},
+  {'id': 'q20', 'subject': '生物', 'kp': '光合作用', 'stem': '光合作用光反应为暗反应提供哪两种物质？', 'level': '★☆☆☆☆', 'time': '3 分钟', 'answer': 'ATP 和 [H]（NADPH）。', 'analysis': '光反应产 ATP 与还原氢，供暗反应固定 CO₂ 使用。'},
+  {'id': 'q21', 'subject': '英语', 'kp': '虚拟语气', 'stem': 'If I ___ (be) you, I would take the chance. 填空。', 'level': '★★☆☆☆', 'time': '3 分钟', 'answer': 'were', 'analysis': '与现在事实相反的虚拟语气，be 动词一律用 were。'},
+  {'id': 'q22', 'subject': '英语', 'kp': '非谓语动词', 'stem': 'The book ___ (write) by Lu Xun is still popular. 填空。', 'level': '★★☆☆☆', 'time': '3 分钟', 'answer': 'written', 'analysis': 'book 与 write 是被动关系，用过去分词作后置定语。'},
+  {'id': 'q23', 'subject': '语文', 'kp': '文言实词', 'stem': '解释「故木受绳则直，金就砺则利」中「就」的意思。', 'level': '★★☆☆☆', 'time': '3 分钟', 'answer': '靠近、接近（引申为「磨砺」）。', 'analysis': '「就」常见义有靠近、完成、就职，需结合语境判断。'},
+  {'id': 'q24', 'subject': '语文', 'kp': '古诗词鉴赏', 'stem': '「大江东去，浪淘尽，千古风流人物」出自哪位词人哪部作品？', 'level': '★☆☆☆☆', 'time': '3 分钟', 'answer': '苏轼《念奴娇·赤壁怀古》。', 'analysis': '豪放派代表作，注意作者与词牌名对应。'},
 ];
 
-List<DailyQuestion> dailyPool() =>
-    kDailyPoolRaw.map((m) => DailyQuestion(id: m['id']!, kp: m['kp']!, stem: m['stem']!, level: m['level']!, time: m['time']!)).toList();
+List<DailyQuestion> dailyPool() => kDailyPoolRaw
+    .map((m) => DailyQuestion(
+          id: m['id']!,
+          kp: m['kp']!,
+          stem: m['stem']!,
+          level: m['level']!,
+          time: m['time']!,
+          subject: m['subject'] ?? '数学',
+          answer: m['answer'] ?? '',
+          analysis: m['analysis'] ?? '',
+        ))
+    .toList();
+
+/// 根据掌握度挑题：薄弱知识点优先 + 学科轮转 + 排除近期做过的题。
+List<DailyQuestion> pickDaily({
+  required List<DailyQuestion> pool,
+  required List<WeakPoint> points,
+  required Set<String> recentStems,
+  int count = 3,
+}) {
+  final weak = points.where((p) => p.isWeak).toList()
+    ..sort((a, b) => a.mastery.compareTo(b.mastery));
+  final out = <DailyQuestion>[];
+  bool fresh(DailyQuestion q) =>
+      !out.any((o) => o.stem == q.stem) &&
+      !recentStems.contains(q.stem.substring(0, q.stem.length.clamp(0, 12)));
+
+  // 没有薄弱点时保持题库顺序（前 3 题），保证新手起点稳定
+  if (weak.isEmpty) {
+    for (final q in pool) {
+      if (out.length >= count) break;
+      if (fresh(q)) out.add(q);
+    }
+    return out;
+  }
+
+  for (final p in weak.take(2)) {
+    final c = pool.where((q) => (q.kp.contains(p.kp) || p.kp.contains(q.kp)) && fresh(q)).toList();
+    if (c.isNotEmpty) out.add(c.first);
+  }
+  // 保持题库出现顺序（数学优先），换批由调用方排除集驱动
+  final subjects = pool.map((q) => q.subject).toSet().toList();
+  for (final s in subjects) {
+    if (out.length >= count) break;
+    final c = pool.where((q) => q.subject == s && fresh(q)).toList();
+    if (c.isNotEmpty) out.add(c.first);
+  }
+  if (out.length < count) {
+    final rest = pool.where(fresh).toList()..shuffle();
+    out.addAll(rest.take(count - out.length));
+  }
+  return out.take(count).toList();
+}
 
 String shortStem(String? s, [int n = 24]) {
   final t = s ?? '';
@@ -376,6 +445,14 @@ SingleReport normalizeReport(dynamic o) {
       if (k != null) knowledge.add(k.toString());
     }
   }
+  final weakPoints = <String>[];
+  if (m['weakPoints'] is List) {
+    for (final k in (m['weakPoints'] as List)) {
+      if (k != null && k.toString().trim().isNotEmpty) {
+        weakPoints.add(k.toString().trim());
+      }
+    }
+  }
   final tips = <String>[];
   if (m['tips'] is List) {
     for (final t in (m['tips'] as List)) {
@@ -389,6 +466,7 @@ SingleReport normalizeReport(dynamic o) {
     isEstimate: isEstimate,
     comment: (m['comment'] ?? '').toString(),
     knowledge: knowledge,
+    weakPoints: weakPoints,
     errors: errors,
     similar: similar,
     tips: tips,
@@ -513,6 +591,9 @@ List<DailyQuestion> normalizeDailyList(dynamic arr) {
         level: (q['level'] ?? '★★★☆☆').toString(),
         time: (q['time'] ?? '6 分钟').toString(),
         reason: (q['reason'] ?? 'AI 推荐').toString(),
+        subject: (q['subject'] ?? '综合').toString(),
+        answer: (q['answer'] ?? '').toString(),
+        analysis: (q['analysis'] ?? '').toString(),
       ));
     }
   }

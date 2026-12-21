@@ -46,15 +46,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
     }
     expect(app.devMode, isFalse);
+    // 第 7 次弹出选择框，尚未开启
     await tester.tap(version);
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(app.devMode, isFalse);
+    expect(find.text('开发者选项'), findsWidgets);
+    expect(find.byKey(const ValueKey('choice-sheet-confirm')), findsOneWidget);
+    // 默认选中「开启」，确认后才真正开启
+    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
+    await tester.pumpAndSettle();
     expect(app.devMode, isTrue);
     expect(app.toast.text, contains('开发者选项已开启'));
     // 开启后才出现「开发者选项 / 已开启」入口行
     expect(find.text('开发者选项'), findsWidgets);
     expect(find.text('已开启'), findsWidgets);
 
-    await tester.tap(find.text('开发者选项').last);
+    await tester.tap(find.byKey(const ValueKey('about-dev-entry')));
     await tester.pump(const Duration(milliseconds: 700));
     expect(app.sheet, 'dev');
     expect(find.text('请求日志'), findsOneWidget);

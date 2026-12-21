@@ -25,6 +25,7 @@ void main() {
       ChatMsg(role: 'user', text: '这道题怎么做？'),
       ChatMsg(role: 'ai', text: '先看定义域与对称轴。'),
     ];
+    app.switchTab('home');
     app.switchTab('ask');
     await tester.pump(const Duration(milliseconds: 350));
     // 直接检查消息操作栏的语义标签：不再有朗读，保留复制 / 分享

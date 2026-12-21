@@ -57,6 +57,12 @@ class Settings {
   bool devMode;
   bool devFps;
 
+  /// 内置输入法开关（「我的」页开启后，全 App 输入框改用自带拼音键盘）
+  bool imeEnabled;
+
+  /// 内置输入法中文键位：qwerty（26 键）| t9（九键）
+  String imeLayout;
+
   Settings({
     this.mode = 'llm',
     this.llmBaseUrl = 'https://api.deepseek.com/v1',
@@ -70,6 +76,8 @@ class Settings {
     this.theme = 'dark',
     this.devMode = false,
     this.devFps = false,
+    this.imeEnabled = false,
+    this.imeLayout = 'qwerty',
   });
 
   factory Settings.defaults() => Settings();
@@ -92,6 +100,8 @@ class Settings {
       theme: _s(j['theme'], d.theme),
       devMode: _b(j['devMode']),
       devFps: _b(j['devFps']),
+      imeEnabled: _b(j['imeEnabled']),
+      imeLayout: _s(j['imeLayout'], 'qwerty') == 't9' ? 't9' : 'qwerty',
     );
   }
 
@@ -108,6 +118,8 @@ class Settings {
         'theme': theme,
         'devMode': devMode,
         'devFps': devFps,
+        'imeEnabled': imeEnabled,
+        'imeLayout': imeLayout,
       };
 
   String get modeLabel {
@@ -170,22 +182,98 @@ class Profile {
   }
 }
 
+/// 一个知识点的掌握状态。mastery 越高越接近掌握，低于 0.75 视为薄弱。
+class WeakPoint {
+  String kp;
+  double mastery;
+  int seen;
+  int solved;
+  String lastAt;
+
+  WeakPoint({
+    required this.kp,
+    this.mastery = 0.4,
+    this.seen = 1,
+    this.solved = 0,
+    this.lastAt = '',
+  });
+
+  bool get isWeak => mastery < 0.75;
+
+  factory WeakPoint.fromJson(Map<String, dynamic> j) => WeakPoint(
+        kp: _s(j['kp']),
+        mastery: _d(j['mastery'], 0.4).clamp(0.0, 1.0),
+        seen: _i(j['seen'], 1),
+        solved: _i(j['solved']),
+        lastAt: _s(j['lastAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kp': kp,
+        'mastery': mastery,
+        'seen': seen,
+        'solved': solved,
+        'lastAt': lastAt,
+      };
+}
+
 class Memory {
   int days;
   int checked;
-  List<String> weak;
+  List<WeakPoint> points;
   String lastDate;
 
-  Memory({this.days = 0, this.checked = 0, List<String>? weak, this.lastDate = ''}) : weak = weak ?? [];
+  Memory({this.days = 0, this.checked = 0, List<WeakPoint>? points, this.lastDate = ''})
+      : points = points ?? [];
 
-  factory Memory.fromJson(Map<String, dynamic> j) => Memory(
-        days: _i(j['days']),
-        checked: _i(j['checked']),
-        weak: _strList(j['weak']),
-        lastDate: _s(j['lastDate']),
-      );
+  /// 供旧代码与 UI 使用的薄弱知识点名列表（按 mastery 从低到高）
+  List<String> get weak => points
+      .where((p) => p.isWeak)
+      .map((p) => p.kp)
+      .toList();
 
-  Map<String, dynamic> toJson() => {'days': days, 'checked': checked, 'weak': weak, 'lastDate': lastDate};
+  /// 薄弱点按「最久未练 + 掌握度最低」排序，供薄弱页展示
+  List<WeakPoint> get weakPointsSorted {
+    final list = points.where((p) => p.isWeak).toList();
+    list.sort((a, b) {
+      final ta = DateTime.tryParse(a.lastAt);
+      final tb = DateTime.tryParse(b.lastAt);
+      final ca = ta == null ? 0 : ta.millisecondsSinceEpoch;
+      final cb = tb == null ? 0 : tb.millisecondsSinceEpoch;
+      final byTime = ca.compareTo(cb);
+      return byTime != 0 ? byTime : a.mastery.compareTo(b.mastery);
+    });
+    return list;
+  }
+
+  factory Memory.fromJson(Map<String, dynamic> j) {
+    final rawPoints = j['points'];
+    final pts = <WeakPoint>[];
+    if (rawPoints is List) {
+      for (final e in rawPoints) {
+        if (e is Map) pts.add(WeakPoint.fromJson(Map<String, dynamic>.from(e)));
+      }
+    } else {
+      // v1.x 迁移：旧的 weak 字符串列表按初始掌握度 0.4 转为 WeakPoint
+      for (final k in _strList(j['weak'])) {
+        pts.add(WeakPoint(kp: k));
+      }
+    }
+    return Memory(
+      days: _i(j['days']),
+      checked: _i(j['checked']),
+      points: pts,
+      lastDate: _s(j['lastDate']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'days': days,
+        'checked': checked,
+        'points': points.map((p) => p.toJson()).toList(),
+        'weak': weak,
+        'lastDate': lastDate,
+      };
 }
 
 /* ---------------- 报告 ---------------- */
@@ -215,12 +303,16 @@ class SingleReport {
   bool isEstimate;
   String comment;
   List<String> knowledge;
+  List<String> weakPoints;
   List<ReportError> errors;
   List<SimilarQuestion> similar;
   List<String> tips;
   bool fromLLM;
   bool offline;
   String offlineMsg;
+  String? originId;
+  String? originKind;
+  bool rated;
 
   SingleReport({
     this.topic = 'generic',
@@ -229,13 +321,18 @@ class SingleReport {
     this.isEstimate = false,
     this.comment = '',
     List<String>? knowledge,
+    List<String>? weakPoints,
     List<ReportError>? errors,
     List<SimilarQuestion>? similar,
     List<String>? tips,
     this.fromLLM = false,
     this.offline = false,
     this.offlineMsg = '',
+    this.originId,
+    this.originKind,
+    this.rated = false,
   })  : knowledge = knowledge ?? [],
+        weakPoints = weakPoints ?? [],
         errors = errors ?? [],
         similar = similar ?? [],
         tips = tips ?? [];
@@ -247,12 +344,16 @@ class SingleReport {
         isEstimate: _b(j['isEstimate']),
         comment: _s(j['comment']),
         knowledge: _strList(j['knowledge']),
+        weakPoints: _strList(j['weakPoints']),
         errors: _mapList(j['errors']).map(ReportError.fromJson).toList(),
         similar: _mapList(j['similar']).map(SimilarQuestion.fromJson).toList(),
         tips: _strList(j['tips']),
         fromLLM: _b(j['fromLLM']),
         offline: _b(j['offline']),
         offlineMsg: _s(j['offlineMsg']),
+        originId: j['originId'] == null ? null : _s(j['originId']),
+        originKind: j['originKind'] == null ? null : _s(j['originKind']),
+        rated: _b(j['rated']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -262,12 +363,16 @@ class SingleReport {
         'isEstimate': isEstimate,
         'comment': comment,
         'knowledge': knowledge,
+        'weakPoints': weakPoints,
         'errors': errors.map((e) => e.toJson()).toList(),
         'similar': similar.map((e) => e.toJson()).toList(),
         'tips': tips,
         'fromLLM': fromLLM,
         'offline': offline,
         'offlineMsg': offlineMsg,
+        if (originId != null) 'originId': originId,
+        if (originKind != null) 'originKind': originKind,
+        'rated': rated,
       };
 
   double get ratio => fullScore <= 0 ? 0 : (score / fullScore).clamp(0.0, 1.0).toDouble();
@@ -512,6 +617,8 @@ class HistoryEntry {
   String kind; // 'single' | 'exam'
   String title;
   String time;
+  String? originId;
+  String? originKind;
   Map<String, dynamic> report;
   Map<String, dynamic> form;
   List<ChatMsg> chat;
@@ -522,6 +629,8 @@ class HistoryEntry {
     this.kind = 'single',
     this.title = '',
     this.time = '',
+    this.originId,
+    this.originKind,
     Map<String, dynamic>? report,
     Map<String, dynamic>? form,
     List<ChatMsg>? chat,
@@ -539,6 +648,8 @@ class HistoryEntry {
       kind: _s(j['kind'], 'single'),
       title: _s(j['title']),
       time: _s(j['time']),
+      originId: j['originId'] == null ? null : _s(j['originId']),
+      originKind: j['originKind'] == null ? null : _s(j['originKind']),
       report: j['report'] is Map ? Map<String, dynamic>.from(j['report']) : <String, dynamic>{},
       form: j['form'] is Map ? Map<String, dynamic>.from(j['form']) : <String, dynamic>{},
       chat: chatList,
@@ -551,6 +662,8 @@ class HistoryEntry {
         'kind': kind,
         'title': title,
         'time': time,
+        if (originId != null) 'originId': originId,
+        if (originKind != null) 'originKind': originKind,
         'report': report,
         'form': form,
         'chat': chat.map((e) => e.toJson()).toList(),
@@ -567,6 +680,9 @@ class DailyQuestion {
   String time;
   bool weak;
   String reason;
+  String subject;
+  String answer;
+  String analysis;
   DailyQuestion({
     this.id = '',
     this.kp = '综合',
@@ -575,6 +691,9 @@ class DailyQuestion {
     this.time = '6 分钟',
     this.weak = false,
     this.reason = '',
+    this.subject = '数学',
+    this.answer = '',
+    this.analysis = '',
   });
   factory DailyQuestion.fromJson(Map<String, dynamic> j) => DailyQuestion(
         id: _s(j['id']),
@@ -583,8 +702,21 @@ class DailyQuestion {
         level: _s(j['level'], '★★★☆☆'),
         time: _s(j['time'], '6 分钟'),
         reason: _s(j['reason']),
+        subject: _s(j['subject'], '数学'),
+        answer: _s(j['answer']),
+        analysis: _s(j['analysis']),
       );
-  Map<String, dynamic> toJson() => {'id': id, 'kp': kp, 'stem': stem, 'level': level, 'time': time, 'reason': reason};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kp': kp,
+        'stem': stem,
+        'level': level,
+        'time': time,
+        'reason': reason,
+        'subject': subject,
+        'answer': answer,
+        'analysis': analysis,
+      };
 }
 
 class SingleForm {
@@ -593,13 +725,26 @@ class SingleForm {
   String rubric;
   String qImg;
   String aImg;
-  SingleForm({this.question = '', this.answer = '', this.rubric = '', this.qImg = '', this.aImg = ''});
+  String? originId;
+  String? originKind;
+
+  SingleForm({
+    this.question = '',
+    this.answer = '',
+    this.rubric = '',
+    this.qImg = '',
+    this.aImg = '',
+    this.originId,
+    this.originKind,
+  });
   factory SingleForm.fromJson(Map<String, dynamic> j) => SingleForm(
         question: _s(j['question']),
         answer: _s(j['answer']),
         rubric: _s(j['rubric']),
         qImg: _s(j['qImg']),
         aImg: _s(j['aImg']),
+        originId: j['originId'] == null ? null : _s(j['originId']),
+        originKind: j['originKind'] == null ? null : _s(j['originKind']),
       );
   Map<String, dynamic> toJson() => {
         'question': question,
@@ -607,6 +752,8 @@ class SingleForm {
         'rubric': rubric,
         'qImg': qImg,
         'aImg': aImg,
+        if (originId != null) 'originId': originId,
+        if (originKind != null) 'originKind': originKind,
       };
   SingleForm copy() => SingleForm.fromJson(toJson());
 }
@@ -614,8 +761,20 @@ class SingleForm {
 class ExamForm {
   String answers;
   String rubric;
-  ExamForm({this.answers = '', this.rubric = ''});
-  factory ExamForm.fromJson(Map<String, dynamic> j) =>
-      ExamForm(answers: _s(j['answers']), rubric: _s(j['rubric']));
-  Map<String, dynamic> toJson() => {'answers': answers, 'rubric': rubric};
+  List<String> pageImages;
+
+  ExamForm({this.answers = '', this.rubric = '', List<String>? pageImages})
+      : pageImages = pageImages ?? <String>[];
+  factory ExamForm.fromJson(Map<String, dynamic> j) => ExamForm(
+        answers: _s(j['answers']),
+        rubric: _s(j['rubric']),
+        pageImages: j['pageImages'] is List
+            ? _strList(j['pageImages'])
+            : <String>[],
+      );
+  Map<String, dynamic> toJson() => {
+        'answers': answers,
+        'rubric': rubric,
+        'pageImages': pageImages,
+      };
 }

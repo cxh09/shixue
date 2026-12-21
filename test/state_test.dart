@@ -262,8 +262,16 @@ void main() {
     final rep = app.single.report;
     expect(rep, isNotNull);
     expect(rep!.similar, isEmpty);
-    final id = app.currentId;
-    expect(id.isNotEmpty, true);
+    // 离线示例不再自动写入历史；补一条真实记录验证相似题持久化
+    expect(app.currentId.isEmpty, true);
+    final id = app.pushHistory(HistoryEntry(
+      kind: 'single',
+      title: '相似题测试',
+      time: DateTime.now().toIso8601String(),
+      report: rep.toJson(),
+      form: app.single.form.toJson(),
+    ));
+    app.currentId = id;
 
     await app.generateSimilar();
     expect(app.single.similarLoading, false);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/models.dart';
 import 'package:shixue_ai/overlays.dart';
 import 'package:shixue_ai/shell.dart';
 import 'package:shixue_ai/state.dart';
@@ -172,6 +173,74 @@ void main() {
     expect(tester.getTopLeft(page).dx, 0);
 
     await tester.pump(const Duration(seconds: 5));
+    app.dispose();
+  });
+
+  testWidgets('平板 Toast 底部居中且最大宽 480，不铺满', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280 * 2, 800 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await tester.pumpWidget(ShixueApp(app));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    app.tip('示例已填入，点击「开始批改」', 'success');
+    await tester.pump(const Duration(milliseconds: 400));
+    final toast = find.text('示例已填入，点击「开始批改」');
+    expect(toast, findsOneWidget);
+    final box = tester.getSize(toast);
+    expect(box.width, lessThanOrEqualTo(480));
+    final center = tester.getCenter(toast);
+    // 文本左侧有状态图标，故文本中心略偏右；卡片本身居中
+    expect(center.dx, closeTo(640, 60.0));
+    app.dispose();
+  });
+
+  testWidgets('抽屉内容随 Tab 切换：答疑=对话记录，批改=批改记录',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await tester.runAsync(() async {
+      await app.init();
+    });
+    app.ask.messages = [
+      ChatMsg(role: 'ai', text: '你好'),
+      ChatMsg(role: 'user', text: '导数怎么判断单调性？'),
+      ChatMsg(role: 'ai', text: '先求导再看符号'),
+    ];
+    app.history = [
+      HistoryEntry(
+        kind: 'single',
+        title: '单调性错题',
+        time: DateTime.now().toIso8601String(),
+        report: {'score': 6, 'fullScore': 12},
+      ),
+    ];
+    await tester.pumpWidget(ShixueApp(app));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    app.drawerOpen = true;
+    app.touch();
+    await tester.pump(const Duration(milliseconds: 500));
+    final drawer = find.byKey(const ValueKey('drawer-panel'));
+    expect(find.descendant(of: drawer, matching: find.text('对话记录')), findsOneWidget);
+    expect(find.descendant(of: drawer, matching: find.text('批改记录')), findsNothing);
+    expect(find.descendant(of: drawer, matching: find.textContaining('导数怎么判断单调性')), findsWidgets);
+
+    app.drawerOpen = false;
+    app.touch();
+    await tester.pump(const Duration(milliseconds: 400));
+    app.switchTab('correct');
+    await tester.pump(const Duration(milliseconds: 400));
+    app.drawerOpen = true;
+    app.touch();
+    await tester.pump(const Duration(milliseconds: 500));
+    final drawer2 = find.byKey(const ValueKey('drawer-panel'));
+    expect(find.descendant(of: drawer2, matching: find.text('批改记录')), findsOneWidget);
+    expect(find.descendant(of: drawer2, matching: find.text('对话记录')), findsNothing);
+    expect(find.descendant(of: drawer2, matching: find.textContaining('单调性错题')), findsWidgets);
     app.dispose();
   });
 }

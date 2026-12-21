@@ -60,6 +60,10 @@ class RoundBtn extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        splashFactory: InkRipple.splashFactory,
+        splashColor: C.ripple,
+        highlightColor: Colors.transparent,
+        hoverColor: Colors.transparent,
         child: SizedBox(
           width: size,
           height: size,
@@ -220,6 +224,54 @@ class SimpleHead extends StatelessWidget {
   }
 }
 
+/// 通用 Android 风格波纹点击容器。
+/// 背景、描边、圆角都画在 Material 上，避免子级不透明 Container 遮住波纹。
+class RippleTap extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final BorderRadius borderRadius;
+  final Color? color;
+  final BorderSide? side;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final Color? splashColor;
+
+  const RippleTap({
+    Key? key,
+    required this.child,
+    this.onTap,
+    this.borderRadius = const BorderRadius.all(Radius.circular(14)),
+    this.color,
+    this.side,
+    this.padding,
+    this.margin,
+    this.splashColor,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final content = padding == null ? child : Padding(padding: padding!, child: child);
+    final material = Material(
+      color: color ?? Colors.transparent,
+      type: color == null ? MaterialType.transparency : MaterialType.canvas,
+      shape: RoundedRectangleBorder(borderRadius: borderRadius, side: side ?? BorderSide.none),
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? content
+          : InkWell(
+              onTap: onTap,
+              borderRadius: borderRadius,
+              splashFactory: InkRipple.splashFactory,
+              splashColor: splashColor ?? C.ripple,
+              highlightColor: Colors.transparent,
+              hoverColor: Colors.transparent,
+              child: content,
+            ),
+    );
+    return margin == null ? material : Container(margin: margin, child: material);
+  }
+}
+
 class CardBox extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -228,6 +280,7 @@ class CardBox extends StatelessWidget {
   final Gradient? gradient;
   final Color? color;
   final VoidCallback? onTap;
+  final bool ripple;
 
   const CardBox({
     Key? key,
@@ -238,17 +291,44 @@ class CardBox extends StatelessWidget {
     this.gradient,
     this.color,
     this.onTap,
+    this.ripple = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final radiusGeometry = BorderRadius.circular(radius);
+    if (onTap != null && ripple && gradient == null) {
+      return Container(
+        margin: margin,
+        child: Material(
+          color: color ?? C.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: radiusGeometry,
+            side: BorderSide(color: C.lineSoft),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            splashFactory: InkRipple.splashFactory,
+            splashColor: C.ripple,
+            highlightColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            borderRadius: radiusGeometry,
+            child: Padding(
+              padding: padding,
+              child: IgnorePointer(child: child),
+            ),
+          ),
+        ),
+      );
+    }
     final box = Container(
       margin: margin,
       padding: padding,
       decoration: BoxDecoration(
         color: gradient == null ? (color ?? C.card) : null,
         gradient: gradient,
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: radiusGeometry,
         border: Border.all(color: C.lineSoft),
       ),
       child: child,
@@ -300,11 +380,6 @@ class CtaBtn extends StatelessWidget {
     final child = Container(
       height: ghost ? 40 : 50,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: ghost ? Colors.transparent : accent.hex,
-        borderRadius: BorderRadius.circular(ghost ? 20 : 26),
-        border: ghost ? Border.all(color: C.hairline) : null,
-      ),
       child: busy
           ? SizedBox(
               width: 18,
@@ -316,9 +391,12 @@ class CtaBtn extends StatelessWidget {
               style: ts(ghost ? 13 : 16, w: FontWeight.w700, color: ghost ? C.body : accent.ink),
             ),
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return RippleTap(
       onTap: busy ? null : onTap,
+      borderRadius: BorderRadius.circular(ghost ? 20 : 26),
+      color: ghost ? null : accent.hex,
+      side: ghost ? BorderSide(color: C.hairline) : null,
+      splashColor: ghost ? C.ripple : accent.ink.withValues(alpha: 0.24),
       child: child,
     );
   }
@@ -376,6 +454,7 @@ class SwitchText extends StatelessWidget {
 class ButtonStrip extends StatelessWidget {
   /// 切换动画时长：高亮块滑动 + 面板延迟关闭都用它，保证动画看得见。
   static const Duration kAnim = Duration(milliseconds: 240);
+  final bool ripple;
 
   /// 每个选项：显示文案 + 取值
   final List<MapEntry<String, String>> options;
@@ -389,6 +468,7 @@ class ButtonStrip extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.iconOf,
+    this.ripple = false,
   }) : super(key: key);
 
   @override
@@ -432,7 +512,7 @@ class ButtonStrip extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final opt in options)
-                    Expanded(child: _item(context, accent, opt.key, opt.value)),
+                    Expanded(child: _item(context, accent, opt.key, opt.value, ripple)),
                 ],
               ),
             ],
@@ -442,17 +522,15 @@ class ButtonStrip extends StatelessWidget {
     });
   }
 
-  Widget _item(BuildContext context, Accent accent, String label, String val) {
+  Widget _item(BuildContext context, Accent accent, String label, String val, bool ripple) {
     final on = val == value;
     final icon = iconOf?.call(val);
-    return Semantics(
-      button: true,
-      selected: on,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(val),
-        child: Center(
+    final content = Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        // 三项及以上面板里长文案可能超出分段宽度：整体等比缩小而非溢出
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
@@ -472,8 +550,31 @@ class ButtonStrip extends StatelessWidget {
         ),
       ),
     );
+    final tap = Semantics(
+      button: true,
+      selected: on,
+      label: label,
+      child: ripple
+          ? RippleTap(
+              onTap: () => onChanged(val),
+              borderRadius: BorderRadius.circular(11),
+              splashColor: on ? accent.ink.withValues(alpha: 0.24) : C.ripple,
+              child: content,
+            )
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onChanged(val),
+              child: content,
+            ),
+    );
+    return tap;
   }
 }
+
+/// 当前打开的底部面板（Button Sheet）数量。
+/// 面板路由挂在 shell 的内层 Navigator 上，系统返回键不会自动派发给它，
+/// shell 的 WillPopScope 依据本计数优先关闭最上层面板，避免返回穿透到面板后面的页面。
+int openSheetCount = 0;
 
 /// 通用「选择面板」（Button Sheet）：从底部弹起，标题 + 说明 + 一排分段按钮。
 /// 左上角「收起」取消返回 null；选择选项后点右上角「确认」返回选中值；
@@ -489,6 +590,7 @@ Future<String?> showChoiceSheet(
   IconData? Function(String)? iconOf,
 }) {
   final wide = AppLayout.of(context).isTablet;
+  openSheetCount++;
   return showModalBottomSheet<String>(
     context: context,
     backgroundColor: C.sheetBg,
@@ -509,7 +611,7 @@ Future<String?> showChoiceSheet(
       initialValue: value,
       iconOf: iconOf,
     ),
-  );
+  ).whenComplete(() => openSheetCount--);
 }
 
 /// 选择面板的内容。选中状态必须存在 State 里：
@@ -618,6 +720,7 @@ class _ChoiceSheetState extends State<_ChoiceSheet> {
               options: widget.options,
               value: _current,
               iconOf: widget.iconOf,
+              ripple: true,
               // 只更新选中态，由右上角「确认」按钮提交并关闭
               onChanged: (v) {
                 if (v != _current) setState(() => _current = v);
@@ -703,7 +806,9 @@ class _MInputState extends State<MInput> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final app = AppScope.of(context);
+    final accent = app.accent;
+    final imeOn = app.settings.imeEnabled;
     return Container(
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -718,6 +823,14 @@ class _MInputState extends State<MInput> {
           Expanded(
             child: TextField(
               controller: _controller,
+              readOnly: imeOn,
+              keyboardType: imeOn ? TextInputType.none : null,
+              // 只读接管模式下默认不画光标，需显式开启才有聚焦反馈
+              showCursor: imeOn ? true : null,
+              // 内置输入法接管时屏蔽选择工具栏：只读框上它只有无意义的「Select all」，
+              // 且敲键盘不会让它消失
+              contextMenuBuilder:
+                  imeOn ? (context, state) => const SizedBox.shrink() : null,
               obscureText: widget.password,
               maxLength: widget.maxLength > 0 ? widget.maxLength : null,
               onChanged: widget.onChanged,
@@ -782,7 +895,9 @@ class _MTextAreaState extends State<MTextArea> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final app = AppScope.of(context);
+    final accent = app.accent;
+    final imeOn = app.settings.imeEnabled;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       decoration: BoxDecoration(
@@ -792,6 +907,11 @@ class _MTextAreaState extends State<MTextArea> {
       ),
       child: TextField(
         controller: _controller,
+        readOnly: imeOn,
+        keyboardType: imeOn ? TextInputType.none : null,
+        showCursor: imeOn ? true : null,
+        contextMenuBuilder:
+            imeOn ? (context, state) => const SizedBox.shrink() : null,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         onChanged: widget.onChanged,
@@ -803,7 +923,8 @@ class _MTextAreaState extends State<MTextArea> {
           border: InputBorder.none,
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
           hintText: widget.hint,
-          hintStyle: ts(14.5, color: C.faint),
+          // 与 style 行高一致，避免占位符与输入文字首行垂直错位。
+          hintStyle: ts(14.5, color: C.faint, h: 1.65),
         ),
       ),
     );
@@ -850,10 +971,17 @@ class _PlainInputState extends State<PlainInput> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final app = AppScope.of(context);
+    final accent = app.accent;
+    final imeOn = app.settings.imeEnabled;
     return TextField(
       controller: widget.controller,
       focusNode: _focus,
+      readOnly: imeOn,
+      keyboardType: imeOn ? TextInputType.none : null,
+      showCursor: imeOn ? true : null,
+      contextMenuBuilder:
+          imeOn ? (context, state) => const SizedBox.shrink() : null,
       minLines: 1,
       maxLines: 3,
       onChanged: widget.onChanged,
@@ -861,7 +989,9 @@ class _PlainInputState extends State<PlainInput> {
       onTapOutside: (_) => _focus.unfocus(),
       textInputAction: TextInputAction.send,
       textAlignVertical: TextAlignVertical.center,
-      style: ts(15, color: C.text, h: 1.5),
+      // 与 hintStyle 使用完全相同的行高：任一处带 height 都会让输入文字与占位符
+      // 在 textAlignVertical.center 下垂直错位（输入文字偏上）。
+      style: ts(15, color: C.text),
       cursorColor: accent.hex,
       decoration: InputDecoration(
         isDense: true,
@@ -938,6 +1068,10 @@ class ListRow extends StatelessWidget {
   final Color? valueColor;
   final IconData? valueIcon;
   final bool boldTitle;
+  final Widget? trailingWidget;
+  final bool ripple;
+  final EdgeInsetsGeometry padding;
+  final BorderRadius? rippleRadius;
 
   const ListRow({
     Key? key,
@@ -950,13 +1084,17 @@ class ListRow extends StatelessWidget {
     this.valueColor,
     this.valueIcon,
     this.boldTitle = false,
+    this.trailingWidget,
+    this.ripple = false,
+    this.padding = const EdgeInsets.symmetric(vertical: 16),
+    this.rippleRadius,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final vc = valueColor ?? (danger ? C.redSoft : C.text4);
     final content = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: padding,
       child: Row(
         children: [
           Icon(icon, size: 21, color: danger ? C.redSoft : C.body),
@@ -992,7 +1130,10 @@ class ListRow extends StatelessWidget {
               ],
             ),
           ],
-          if (trailing != null) ...[
+          if (trailingWidget != null) ...[
+            const SizedBox(width: 8),
+            trailingWidget!,
+          ] else if (trailing != null) ...[
             const SizedBox(width: 4),
             Icon(trailing, size: 18, color: C.text3),
           ],
@@ -1000,7 +1141,87 @@ class ListRow extends StatelessWidget {
       ),
     );
     if (onTap == null) return content;
+    if (ripple) {
+      return Material(
+        type: MaterialType.transparency,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: rippleRadius ?? BorderRadius.circular(12)),
+        child: InkWell(
+          onTap: onTap,
+          splashFactory: InkRipple.splashFactory,
+          splashColor: C.ripple,
+          highlightColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          child: content,
+        ),
+      );
+    }
     return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: content);
+  }
+}
+
+/* 开关（设置列表行使用，跟随主题与强调色） */
+class ToggleSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final double width;
+  final double height;
+  final String? label;
+
+  const ToggleSwitch({
+    Key? key,
+    required this.value,
+    this.onChanged,
+    this.width = 46,
+    this.height = 27,
+    this.label,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppScope.of(context).accent;
+    final enabled = onChanged != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      value: value ? '已开启' : '已关闭',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          width: width,
+          height: height,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: value ? accent.hex : C.line2,
+            borderRadius: BorderRadius.circular(height / 2),
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: height - 6,
+              height: height - 6,
+              decoration: BoxDecoration(
+                color: value ? accent.ink : C.card,
+                shape: BoxShape.circle,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 3,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -74,6 +74,10 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
+  assets:
+    # 内置输入法「完整词库」（由 tool/ime/convert_fcitx_dict.js 转换生成）
+    - assets/ime/full_dict.bin.gz
+
   # assets:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg

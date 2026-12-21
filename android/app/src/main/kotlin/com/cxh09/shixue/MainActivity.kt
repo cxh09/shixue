@@ -16,6 +16,8 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.core.content.FileProvider
+import android.graphics.Color
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -46,6 +48,18 @@ class MainActivity : FlutterActivity() {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         super.onCreate(savedInstanceState)
+        // 等价于新版模板的 enableEdgeToEdge()：用 WindowInsetsController 声明式接管系统栏
+        // （窗口获得 APPEARANCE_CONTROLLED），并把对比度遮罩关掉。
+        // 否则小米系 ROM 会在状态栏上强制压约 26% 黑色遮罩，浅色模式表现为灰底。
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, window.decorView)
+            .isAppearanceLightStatusBars = false
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

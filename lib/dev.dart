@@ -174,39 +174,62 @@ class AboutSheet extends StatelessWidget {
               const SizedBox(height: 12),
               Text('拾学 AI', style: ts(19, w: FontWeight.w700, color: C.strong)),
               const SizedBox(height: 4),
-              Text('错题助教 · 学习伙伴', style: ts(12, color: C.text2)),
+              Text('错题批改 · 学习伙伴', style: ts(12, color: C.text2)),
             ],
           ),
         ),
         CardBox(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
-              GestureDetector(
+              ListRow(
                 key: const ValueKey('about-version'),
-                behavior: HitTestBehavior.opaque,
-                onTap: app.tapVersion,
-                child: ListRow(
-                  icon: LucideIcons.tag,
-                  title: '版本号',
-                  value: 'v$kAppVersion',
-                  trailing: LucideIcons.chevronsUpDown,
-                ),
+                icon: LucideIcons.tag,
+                title: '版本号',
+                value: 'v$kAppVersion',
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                ripple: true,
+                onTap: () async {
+                  if (!app.tapVersion()) return;
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '开发者选项',
+                    options: const [
+                      MapEntry('关闭', 'off'),
+                      MapEntry('开启', 'on'),
+                    ],
+                    value: 'on',
+                  );
+                  if (v == 'on') app.toggleDevMode(value: true);
+                },
               ),
-              const Divider1(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
               ListRow(
                 icon: LucideIcons.package,
                 title: '包名',
                 value: 'com.cxh09.shixue',
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               ),
               // 未开启开发者选项时不展示该入口
               if (app.devMode) ...[
-                const Divider1(),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Divider1(),
+                ),
                 ListRow(
+                  key: const ValueKey('about-dev-entry'),
                   icon: LucideIcons.terminal,
                   title: '开发者选项',
                   value: '已开启',
                   trailing: LucideIcons.chevronRight,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                  ripple: true,
                   onTap: () => app.openSheet('dev'),
                 ),
               ],
@@ -236,7 +259,7 @@ class DevSheet extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CardBox(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               ListRow(
@@ -244,14 +267,22 @@ class DevSheet extends StatelessWidget {
                 title: '请求日志',
                 value: '${app.devLogs.length} 条',
                 trailing: LucideIcons.chevronRight,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                ripple: true,
                 onTap: () => app.openSheet('devLogs'),
               ),
-              const Divider1(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
               ListRow(
                 icon: LucideIcons.activity,
                 title: '性能浮层（FPS）',
                 value: app.devFps ? '已开启' : '已关闭',
                 trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                ripple: true,
                 onTap: () async {
                   final v = await showChoiceSheet(
                     context,
@@ -266,42 +297,62 @@ class DevSheet extends StatelessWidget {
                   if (v != null) app.setDevFps(v == 'on');
                 },
               ),
-              const Divider1(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
               ListRow(
                 icon: LucideIcons.clipboardCopy,
                 title: '复制最近一条日志',
                 value: '密钥已脱敏',
                 trailing: LucideIcons.chevronRight,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                ripple: true,
                 onTap: () => app.copyDevLog(),
               ),
-              const Divider1(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
               ListRow(
                 icon: LucideIcons.trash2,
                 title: '清空请求日志',
                 value: app.devLogs.isEmpty ? '暂无' : '${app.devLogs.length} 条',
                 trailing: LucideIcons.chevronRight,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                ripple: true,
                 onTap: app.clearDevLogs,
               ),
             ],
           ),
         ),
         CardBox(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.zero,
           child: Column(
             children: [
               ListRow(
                 icon: LucideIcons.monitor,
                 title: '设备检测',
                 trailing: LucideIcons.chevronRight,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                ripple: true,
                 onTap: () => app.openSheet('device'),
               ),
-              const Divider1(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
               ListRow(
                 icon: LucideIcons.logOut,
                 title: '开发者选项',
                 value: app.devMode ? '已开启' : '已关闭',
                 danger: true,
                 trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                ripple: true,
                 onTap: () async {
                   final v = await showChoiceSheet(
                     context,

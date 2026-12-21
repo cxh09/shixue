@@ -26,6 +26,9 @@ class _AskTabState extends State<AskTab> {
   final _focus = FocusNode();
   bool _inited = false;
   int _sig = -1;
+  int _sigFocus = -1;
+  /// 每条消息的 GlobalKey，供抽屉定位使用
+  final Map<int, GlobalKey> _msgKeys = <int, GlobalKey>{};
 
   /// 微信式加号面板是否展开（在输入栏下方内联展开）
   bool _panelOpen = false;
@@ -70,12 +73,27 @@ class _AskTabState extends State<AskTab> {
     for (final m in app.ask.messages) {
       s += m.text.length + (m.typing ? 1 : 0) + (m.plot != null ? 5 : 0);
     }
-    if (s != _sig) {
+    if (_msgKeys.length > app.ask.messages.length) {
+      _msgKeys.removeWhere((k, _) => k >= app.ask.messages.length);
+    }
+    final focus = app.ask.focusIndex;
+    if (s != _sig || focus != _sigFocus) {
       _sig = s;
+      _sigFocus = focus;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients && _scroll.position.hasContentDimensions) {
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
+        if (focus >= 0 && focus < app.ask.messages.length) {
+          final key = _msgKeys[focus];
+          final ctx = key?.currentContext;
+          if (ctx != null) {
+            Scrollable.ensureVisible(ctx,
+                alignment: 0.15,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic);
+            return;
+          }
         }
+        _scroll.jumpTo(_scroll.position.maxScrollExtent);
       });
     }
   }
@@ -320,8 +338,10 @@ class _AskTabState extends State<AskTab> {
 
   Widget _buildMsg(AppState app, int i) {
     final m = app.ask.messages[i];
+    final msgKey = _msgKeys.putIfAbsent(i, () => GlobalKey(debugLabel: 'ask-msg-$i'));
     if (m.role == 'ai') {
       return Padding(
+        key: msgKey,
         padding: const EdgeInsets.only(bottom: 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -343,6 +363,7 @@ class _AskTabState extends State<AskTab> {
       );
     }
     return Padding(
+        key: msgKey,
         padding: const EdgeInsets.only(bottom: 18), child: UserBubble(m));
   }
 

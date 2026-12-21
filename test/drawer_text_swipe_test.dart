@@ -124,10 +124,10 @@ void main() {
     expect(app.drawerOpen, isFalse);
     expect(find.byKey(const ValueKey('drawer-panel')), findsNothing);
 
-    // 退回根页面：侧滑拉出恢复可用
+    // 退回根页面：侧滑拉出恢复可用（批改首页现为表单，避开输入框起手）
     app.backToIdle();
     await tester.pump(const Duration(milliseconds: 500));
-    await swipe(tester, const Offset(60, 340), 200);
+    await swipe(tester, const Offset(60, 120), 200);
     expect(app.drawerOpen, isTrue);
     expect(find.byKey(const ValueKey('drawer-panel')), findsOneWidget);
 

@@ -382,6 +382,43 @@ class Llm {
     }
   }
 
+  /// 规范化对话消息，避免 API 报「assistant message must follow a user message」。
+  /// - 开头的 assistant（欢迎语）丢弃，直到遇到第一条 user；
+  /// - 连续 assistant 合并为一条，保证 assistant 严格跟在 user 后；
+  /// - system 提前到最前，保留其后的相对顺序。
+  static List<Map<String, dynamic>> _normalizeMessages(
+      List<Map<String, dynamic>> messages) {
+    final systems = <Map<String, dynamic>>[];
+    final rest = <Map<String, dynamic>>[];
+    for (final m in messages) {
+      if (m['role'] == 'system') {
+        systems.add(m);
+      } else {
+        rest.add(m);
+      }
+    }
+    final out = <Map<String, dynamic>>[...systems];
+    var hasUser = false;
+    for (final m in rest) {
+      if (m['role'] == 'user') {
+        hasUser = true;
+        out.add(m);
+        continue;
+      }
+      // assistant：必须已有 user 在前
+      if (!hasUser) continue;
+      final last = out.last;
+      if (last['role'] == 'assistant') {
+        final merged = Map<String, dynamic>.of(last);
+        merged['content'] = '${last['content'] ?? ''}\n\n${m['content'] ?? ''}';
+        out[out.length - 1] = merged;
+      } else {
+        out.add(m);
+      }
+    }
+    return out;
+  }
+
   static Future<String> chat(
     Settings s,
     List<Map<String, dynamic>> messages, {
@@ -400,7 +437,7 @@ class Llm {
     if (useModel.isEmpty) throw LlmException('请在设置中填写模型名称');
     final payload = {
       'model': useModel,
-      'messages': messages,
+      'messages': _normalizeMessages(messages),
       'temperature': temperature,
       'max_tokens': maxTokens,
       'stream': stream,
@@ -500,7 +537,7 @@ class Llm {
     final sys = [
       '你是一名严谨的中国高中阅卷老师，负责批改学生的单题作答。',
       '只输出一个 JSON 对象，不要输出 Markdown 代码块标记或任何解释文字。JSON 结构：',
-      '{"score": 数字, "fullScore": 数字, "isEstimate": 布尔, "comment": "总评（80~160字，先肯定做对的部分，再指出核心问题）", "knowledge": ["考查知识点，2~4个"], "errors": [{"title": "错因标题（15字内）", "detail": "具体说明：错在哪一步、为什么错、正确做法（60~120字）"}], "tips": ["可操作的提分建议，2~3条"]}',
+      '{"score": 数字, "fullScore": 数字, "isEstimate": 布尔, "comment": "总评（80~160字，先肯定做对的部分，再指出核心问题）", "knowledge": ["考查知识点，2~4个"], "weakPoints": ["本次作答暴露的薄弱知识点，只填学生做错步骤相关的；全对时为空数组，最多2个"], "errors": [{"title": "错因标题（15字内）", "detail": "具体说明：错在哪一步、为什么错、正确做法（60~120字）"}], "tips": ["可操作的提分建议，2~3条"]}',
       '评分规则：',
       '1. 提供了「评分细则 / 参考答案」时，严格按细则分步给分，fullScore 取细则满分，isEstimate 设为 false；',
       '2. 未提供细则时，按该题常见高考满分标准（如 12 分、15 分）自行设定 fullScore 并评分，isEstimate 设为 true；',
@@ -561,25 +598,41 @@ class Llm {
     LlmCancelToken? cancel,
   }) async {
     const sys =
-        '你是高三老师，根据学生的错题与错因出 2~3 道相似练习题。只输出一个 JSON 数组，不要任何解释文字或代码块标记。格式：[{"stem":"完整题干（可直接做，不附答案）","kp":"对应知识点","level":"基础 · 同型 或 提升 · 变式"}]。要求：不重复原题；第 1 道为基础同型，最后 1 道为提升变式；题干完整可直接作答。';
+        '你是高三老师，根据学生的错题与错因出 2~3 道相似练习题。只输出一个 JSON 数组，不要任何解释文字或代码块标记。格式：[{"stem":"完整题干（可直接做，不附答案）","kp":"对应知识点","level":"基础 · 同型 或 提升 · 变式"}]。要求：不重复原题；第 1 道为基础同型，最后 1 道为提升变式；题干完整可直接作答。题目可能以图片形式提供，请以图片为准，不要编造图中不存在的条件。';
     final q = f.question.trim();
     final errs = r.errors.map((e) => '${e.title}：${e.detail}').join('\n');
     final kp = r.knowledge.where((k) => k.trim().isNotEmpty).join('、');
-    final user = [
+    final text = [
       '【原题】\n${q.isEmpty ? '（题目为图片，按知识点与错因出题）' : q}',
       if (kp.isNotEmpty) '【考查知识点】\n$kp',
       if (errs.isNotEmpty) '【原题错因】\n$errs',
       '请按以上错因出 2~3 道相似题。',
     ].join('\n\n');
+    dynamic content = text;
+    if (f.qImg.isNotEmpty || f.aImg.isNotEmpty) {
+      final parts = <Map<String, dynamic>>[
+        {'type': 'text', 'text': text},
+      ];
+      if (f.qImg.isNotEmpty) {
+        parts.add({'type': 'text', 'text': '原题照片：'});
+        parts.add({'type': 'image_url', 'image_url': {'url': f.qImg}});
+      }
+      if (f.aImg.isNotEmpty) {
+        parts.add({'type': 'text', 'text': '学生作答照片：'});
+        parts.add({'type': 'image_url', 'image_url': {'url': f.aImg}});
+      }
+      content = parts;
+    }
     final raw = await chat(
       s,
       [
         {'role': 'system', 'content': sys},
-        {'role': 'user', 'content': user},
+        {'role': 'user', 'content': content},
       ],
       maxTokens: 1400,
       temperature: 0.6,
       stream: false,
+      model: (f.qImg.isNotEmpty || f.aImg.isNotEmpty) ? s.imageModel : null,
       cancel: cancel,
     );
     return normalizeSimilarList(
@@ -602,17 +655,33 @@ class Llm {
       '4. advices 要具体可执行，指出优先订正的题目及练习方式；',
       '5. 所有内容使用简体中文。',
       '6. 【上传异常处理，最高优先级】如果用户填写的作答或评分标准模糊、残缺、与试卷无关、明显是乱码或无法辨认，导致无法可靠批改，禁止编造分数、题号或错因。此时只输出这一个对象：{"error": "用一句话说明内容有什么问题，并请用户重新填写或重新上传清晰的作答与评分标准"}。error 字段非空时不要输出其他字段。只要内容可辨认就正常批改，不要用 error。',
+      '7. 如提供试卷照片，请逐页识别图中的题目与手写作答，结合评分回执逐题给分；照片优先于文字作答。',
     ].join('\n');
-    final user =
-        '【学生作答（按题号）】\n${f.answers.trim()}\n\n【评分回执 / 评分标准】\n${f.rubric.trim()}';
+    final text =
+        '【学生作答（按题号）】\n${f.answers.trim().isEmpty ? '（见试卷照片）' : f.answers.trim()}\n\n【评分回执 / 评分标准】\n${f.rubric.trim()}';
+    dynamic content = text;
+    if (f.pageImages.isNotEmpty) {
+      final parts = <Map<String, dynamic>>[
+        {'type': 'text', 'text': text},
+      ];
+      for (var i = 0; i < f.pageImages.length; i++) {
+        parts.add({'type': 'text', 'text': '试卷第 ${i + 1} 页：'});
+        parts.add({
+          'type': 'image_url',
+          'image_url': {'url': f.pageImages[i]}
+        });
+      }
+      content = parts;
+    }
     final raw = await chat(
       s,
       [
         {'role': 'system', 'content': sys},
-        {'role': 'user', 'content': user},
+        {'role': 'user', 'content': content},
       ],
       maxTokens: 3200,
       temperature: 0.2,
+      model: f.pageImages.isNotEmpty ? s.imageModel : null,
       cancel: cancel,
     );
     final parsed = parseJsonLoose(raw);
@@ -624,7 +693,7 @@ class Llm {
   /* ---------- 讲题（流式） ---------- */
   static Future<String> tutor(
     Settings s,
-    String context,
+    List<Map<String, dynamic>> contextParts,
     List<ChatMsg> chatMsgs,
     String text, {
     LlmCancelToken? cancel,
@@ -634,12 +703,11 @@ class Llm {
       '你是「拾学 AI」的讲题助教，正在和一名中国高中生一对一讲题。请基于下面的题目、作答与批改报告回答追问。',
       '要求：用中文；先给结论或直接回应问题，再分步解释；紧扣学生报告里的具体错因，不泛泛而谈；一次回答控制在 150~400 字，必要时分点；不要编造题目中没有的条件，不确定就说明；只输出讲解正文，不要输出标题或「老师：」前缀。',
       '【信息异常处理】如果下面的题目/作答/批改报告上下文缺失或无法辨认，直接说明缺少哪些信息、请用户补充或重新上传清晰的原题，禁止编造题目条件或作答内容。',
-      '',
-      '【本题上下文】',
-      context,
+      '题目与作答可能以图片形式提供，请优先依据图片内容讲题，不要凭空猜测题目条件。',
     ].join('\n');
     final msgs = <Map<String, dynamic>>[
       {'role': 'system', 'content': sys},
+      {'role': 'user', 'content': contextParts},
     ];
     final prior = chatMsgs
         .where((m) => m.text.isNotEmpty && !m.pending && !m.typing)
@@ -780,7 +848,7 @@ class Llm {
     final weakTxt =
         weak.isNotEmpty ? weak.join('、') : '暂无明显薄弱点，请覆盖数学主要模块';
     const sys =
-        '你是高三数学老师，根据学生薄弱点挑选练习题。只输出一个 JSON 数组，不要任何解释文字或代码块标记。格式：[{"kp":"知识点","stem":"完整题干（不要给答案）","level":"★★★☆☆","time":"6 分钟","reason":"推荐理由（20字内）"}]';
+        '你是高三老师，根据学生薄弱点挑选练习题。只输出一个 JSON 数组，不要任何解释文字或代码块标记。格式：[{"subject":"学科","kp":"知识点","stem":"完整题干","level":"★★★☆☆","time":"6 分钟","reason":"推荐理由（20字内）","answer":"参考答案","analysis":"简短解析"}]。answer 与 analysis 必填，供学生做完折叠自查。';
     final refs = pool.take(3).map((q) => q.stem).join('\n');
     final user =
         '薄弱知识点：$weakTxt\n请推荐 3 道题，优先覆盖薄弱点，基础与提升搭配。参考已练题（避免重复出题）：\n$refs';

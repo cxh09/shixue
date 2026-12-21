@@ -16,7 +16,7 @@ void main() {
     final app = AppState();
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
-    expect(app.tab, 'correct');
+    expect(app.tab, 'ask');
     expect(app.correctView, 'idle');
 
     // 首页 → 输入页（带前进动画）
@@ -79,11 +79,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(app.tab, 'mine');
 
-    // 系统返回：我的 → 批改首页
+    // 系统返回：我的 → 根 Tab（答疑）
     await tester.binding.handlePopRoute();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 420));
-    expect(app.tab, 'correct');
+    expect(app.tab, 'ask');
     expect(app.correctView, 'idle');
 
     // 弹层返回：先关弹层，再退出

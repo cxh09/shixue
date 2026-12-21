@@ -167,6 +167,9 @@ class C {
   static Color get red => _p.red;
   static Color get redSoft => _p.redSoft;
 
+  /// Android 风格按压波纹：浅色黑 12%，深色白 16%
+  static Color get ripple => dark ? const Color(0x29FFFFFF) : const Color(0x1F000000);
+
   /* 兼容旧名 */
   static Color get lineTint => _p.line;
 }

@@ -18,45 +18,43 @@ class MineTab extends StatelessWidget {
 
     final profileCard = CardBox(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => app.openSheet('profile'),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                alignment: Alignment.center,
-                decoration:
-                    BoxDecoration(color: app.accent.hex, shape: BoxShape.circle),
-                child: Text(
-                  p.avatarChar,
-                  style: ts(19, w: FontWeight.w700, color: Colors.white)
-                      .copyWith(fontFamily: 'serif'),
-                ),
+      onTap: () => app.openSheet('profile'),
+      ripple: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              alignment: Alignment.center,
+              decoration:
+                  BoxDecoration(color: app.accent.hex, shape: BoxShape.circle),
+              child: Text(
+                p.avatarChar,
+                style: ts(19, w: FontWeight.w700, color: Colors.white)
+                    .copyWith(fontFamily: 'serif'),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(p.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ts(18, w: FontWeight.w700, color: C.strong)),
-                    const SizedBox(height: 3),
-                    Text(gradeLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ts(12, color: C.text2)),
-                  ],
-                ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(18, w: FontWeight.w700, color: C.strong)),
+                  const SizedBox(height: 3),
+                  Text(gradeLine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(12, color: C.text2)),
+                ],
               ),
-              Icon(LucideIcons.chevronRight, size: 20, color: C.text3),
-            ],
-          ),
+            ),
+            Icon(LucideIcons.chevronRight, size: 20, color: C.text3),
+          ],
         ),
       ),
     );
@@ -64,6 +62,7 @@ class MineTab extends StatelessWidget {
     final recordsCard = CardBox(
       padding: const EdgeInsets.all(16),
       onTap: () => app.openSheet('products'),
+      ripple: true,
       child: Row(
         children: [
           Text('批改记录', style: ts(16, w: FontWeight.w600, color: C.text)),
@@ -77,9 +76,69 @@ class MineTab extends StatelessWidget {
     );
 
     final settingsCard = CardBox(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      padding: EdgeInsets.zero,
       child: Column(
         children: [
+          ListRow(
+            icon: LucideIcons.keyboard,
+            title: '输入法',
+            value: app.settings.imeEnabled ? '内置 · 完整词库' : '系统键盘',
+            trailing: LucideIcons.chevronsUpDown,
+            ripple: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+            key: const ValueKey('ime-source-row'),
+            onTap: () async {
+              final cur = app.settings.imeEnabled ? 'full' : 'system';
+              final v = await showChoiceSheet(
+                context,
+                title: '输入法',
+                options: const [
+                  MapEntry('系统键盘', 'system'),
+                  MapEntry('内置 · 完整词库', 'full'),
+                ],
+                value: cur,
+                iconOf: (v) => v == 'system'
+                    ? LucideIcons.smartphone
+                    : LucideIcons.database,
+              );
+              if (v == null || v == cur) return;
+              app.setImeEnabled(v == 'full');
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Divider1(),
+          ),
+          ListRow(
+            key: const ValueKey('ime-mode-row'),
+            icon: LucideIcons.layoutGrid,
+            title: '输入模式',
+            value: app.settings.imeLayout == 't9' ? '九键' : '全拼',
+            trailing: LucideIcons.chevronsUpDown,
+            ripple: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            onTap: () async {
+              final cur = app.settings.imeLayout == 't9' ? 't9' : 'qwerty';
+              final v = await showChoiceSheet(
+                context,
+                title: '输入模式',
+                options: const [
+                  MapEntry('全拼', 'qwerty'),
+                  MapEntry('九键', 't9'),
+                ],
+                value: cur,
+                iconOf: (v) => v == 't9'
+                    ? LucideIcons.grid3x3
+                    : LucideIcons.layoutGrid,
+              );
+              if (v != null) app.setImeLayout(v);
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Divider1(),
+          ),
           ListRow(
             icon: app.settings.theme == 'light'
                 ? LucideIcons.sun
@@ -93,6 +152,8 @@ class MineTab extends StatelessWidget {
                     ? '跟随系统'
                     : '深色',
             trailing: LucideIcons.chevronsUpDown,
+            ripple: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             onTap: () async {
               final v = await showChoiceSheet(
                 context,
@@ -113,18 +174,29 @@ class MineTab extends StatelessWidget {
               if (v != null) app.setTheme(v);
             },
           ),
-          const Divider1(),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Divider1(),
+          ),
           ListRow(
             icon: LucideIcons.slidersHorizontal,
             title: '模型接入',
             trailing: LucideIcons.chevronRight,
+            ripple: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             onTap: app.openSettings,
           ),
-          const Divider1(),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Divider1(),
+          ),
           ListRow(
             icon: LucideIcons.hardDrive,
             title: '数据备份',
             trailing: LucideIcons.chevronRight,
+            ripple: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
             onTap: () => app.openSheet('data'),
           ),
         ],
@@ -132,11 +204,14 @@ class MineTab extends StatelessWidget {
     );
 
     final aboutCard = CardBox(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.zero,
       child: ListRow(
         icon: LucideIcons.info,
         title: '关于软件',
         trailing: LucideIcons.chevronRight,
+        ripple: true,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        rippleRadius: BorderRadius.circular(18),
         onTap: () => app.openSheet('about'),
       ),
     );

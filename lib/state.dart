@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'engine.dart';
+import 'ime/ime_controller.dart';
 import 'llm.dart';
 import 'models.dart';
 import 'native.dart';
@@ -20,6 +21,10 @@ class ToastState {
   String text = '';
   String theme = 'default';
   bool show = false;
+  int durationMs = 3000;
+
+  /// 每次提示自增，供 UI 层识别「同一文案的重复提示」。
+  int seq = 0;
 }
 
 class LlmTestState {
@@ -67,6 +72,17 @@ class AskState {
   bool asking = false;
   /// 最近一次 AI 反馈「上传图片无法识别」的说明，用于顶部提示条；发送新消息时清空。
   String inputError = '';
+  /// 抽屉点击对话记录后要定位到的消息下标（-1 表示跟随最新）
+  int focusIndex = -1;
+}
+
+/// 抽屉里的对话记录：一条用户提问 + 紧随其后的 AI 回复摘要
+class AskRecord {
+  final int index;
+  final String question;
+  final String answer;
+  final bool hasImage;
+  AskRecord(this.index, this.question, this.answer, this.hasImage);
 }
 
 class ExamState {
@@ -81,6 +97,8 @@ class DailyState {
   int offset = 0;
   List<DailyQuestion>? ai;
   bool loading = false;
+  /// 本次启动内最近两次换批的题干，用于避免连续重复
+  final List<String> shownStems = <String>[];
 }
 
 class DeviceCap {
@@ -116,7 +134,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /* ---------------- 全局 UI 状态 ---------------- */
-  String tab = 'correct';
+  /// 启动默认进入第一个 Tab「答疑」；返回键的根 Tab 同样是它
+  static const String kRootTab = 'ask';
+  String tab = kRootTab;
   bool drawerOpen = false;
   String sheet = '';
   final List<String> sheetBack = <String>[]; // 设置类页面的返回栈（如 对话选项 → 模型接入）
@@ -125,7 +145,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   String correctView = 'idle'; // idle | input | report | tutor
 
   /* 页面栈：进入下一页时入栈，返回时逐层出栈；navSeq 变化驱动切换动画 */
-  final List<NavSnap> navStack = <NavSnap>[];
+  List<NavSnap> navStack = <NavSnap>[];
   int navSeq = 0;
   bool navBack = false;
   int tabDir = 1;
@@ -149,6 +169,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final ExamState exam = ExamState();
   final DailyState daily = DailyState();
   Settings settings = Settings();
+
+  /// 内置输入法控制器（与设置里的 imeEnabled / imeLayout 保持同步）
+  late final ImeController ime = ImeController();
 
   /// 模型接入页的草稿副本：编辑期间只改草稿，点「保存设置」才提交
   Settings settingsDraft = Settings();
@@ -180,8 +203,47 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// 当前模式是否已完成配置（未完成时展示「未配置 API」并给引导）
   bool get needsSetup => !settings.ready;
 
+  /// 仅大模型 API 可用的能力在 Dify 模式下返回 'llmOnly'。
+  /// 'setup' 表示该能力尚未配置；'ok' 为完全可用。
+  String capability(String feature) {
+    if (feature == 'single') {
+      if (settings.mode == 'dify') {
+        return settings.difyReady ? 'noImage' : 'setup';
+      }
+      return settings.llmReady ? 'ok' : 'setup';
+    }
+    if (settings.mode == 'dify') return 'llmOnly';
+    return settings.llmReady ? 'ok' : 'setup';
+  }
+
+  String capabilityHint(String feature) {
+    switch (capability(feature)) {
+      case 'llmOnly':
+        return '仅大模型 API 支持';
+      case 'noImage':
+        return 'Dify 不支持图片批改';
+      case 'setup':
+        return '未配置 API';
+      default:
+        return '';
+    }
+  }
+
   String get modeLabel => settings.statusLabel;
   int get accentIndex => kAccents.indexWhere((a) => a.key == settings.accent);
+
+  /// 最近 7 天练过的题目标识，用于推荐去重
+  Set<String> get _recentStems {
+    final out = <String>{};
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    for (final h in history) {
+      final t = DateTime.tryParse(h.time);
+      if (t == null || t.isBefore(cutoff)) continue;
+      final q = h.form['question']?.toString() ?? '';
+      if (q.isNotEmpty) out.add(q.substring(0, q.length.clamp(0, 12)));
+    }
+    return out;
+  }
 
   List<DailyQuestion> get dailyList {
     if (daily.ai != null && daily.ai!.isNotEmpty) {
@@ -195,25 +257,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           time: q.time,
           weak: weak,
           reason: q.reason.isEmpty ? 'AI 根据你的薄弱点推荐' : q.reason,
+          subject: q.subject,
+          answer: q.answer,
+          analysis: q.analysis,
         );
       }).toList();
     }
-    final pool = dailyPool();
-    final n = pool.length;
-    final start = daily.offset % n;
-    final out = <DailyQuestion>[];
-    for (var i = 0; i < 3; i++) {
-      final q = pool[(start + i) % n];
+    final excluded = _recentStems;
+    excluded.addAll(daily.shownStems);
+    final picked = pickDaily(
+      pool: dailyPool(),
+      points: memory.points,
+      recentStems: excluded,
+    );
+    return picked.map((q) {
       final weak = memory.weak.contains(q.kp);
-      String reason;
-      if (weak) {
-        reason = '对应你的薄弱点「${q.kp}」，建议优先巩固';
-      } else if (memory.weak.isNotEmpty) {
-        reason = '围绕错因拓展：${q.kp}，避免仅练习已掌握的内容';
-      } else {
-        reason = '新手起点：先覆盖数学各大主题';
-      }
-      out.add(DailyQuestion(
+      final reason = weak
+          ? '对应你的薄弱点「${q.kp}」，建议优先巩固'
+          : '${q.subject} · ${q.kp}，轮换覆盖，避免只练熟悉题型';
+      return DailyQuestion(
         id: q.id,
         kp: q.kp,
         stem: q.stem,
@@ -221,9 +283,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         time: q.time,
         weak: weak,
         reason: reason,
-      ));
-    }
-    return out;
+        subject: q.subject,
+        answer: q.answer,
+        analysis: q.analysis,
+      );
+    }).toList();
   }
 
   String get loadingSub {
@@ -299,6 +363,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _toastTimer?.cancel();
     _armTimer?.cancel();
     _gradTimer?.cancel();
+    _draftTimer?.cancel();
     for (final t in _typingTimers) {
       t.cancel();
     }
@@ -328,6 +393,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// 供界面层在直接修改字段后触发刷新
   void touch() => _changed();
 
+  Timer? _draftTimer;
+
+  /// 输入草稿延迟落盘，避免每敲一个字都写文件
+  void saveDraftSoon() {
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 800), () {
+      if (!_disposed) _saveAll();
+    });
+  }
+
   /// Web 端在首帧前同步预读本地数据（只关心主题等即时状态），避免浅色用户闪深色
   void preloadFromJson(dynamic raw) {
     if (raw is! Map) return;
@@ -341,6 +416,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     await _load();
     _storageReady = true;
     C.setDark(isDark);
+    ime
+      ..enabled = settings.imeEnabled
+      ..layout = settings.imeLayout;
     WidgetsBinding.instance.addObserver(this);
     _repairStreak();
     await _refreshDevice();
@@ -427,6 +505,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final off = dailyData['offset'];
       if (off is num) daily.offset = off.toInt();
     }
+    // 输入草稿：重启后恢复未提交的表单
+    final drafts = data['drafts'];
+    if (drafts is Map) {
+      if (drafts['single'] is Map) {
+        single.form = SingleForm.fromJson(Map<String, dynamic>.from(drafts['single'] as Map));
+      }
+      if (drafts['exam'] is Map) {
+        exam.form = ExamForm.fromJson(Map<String, dynamic>.from(drafts['exam'] as Map));
+      }
+    }
     if (!initial) {
       _refreshStats();
       _refreshDevice();
@@ -463,6 +551,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         'offset': daily.offset,
         'ai': daily.ai?.map((q) => q.toJson()).toList() ?? <Map<String, dynamic>>[],
       },
+      'drafts': {
+        'single': single.form.toJson(),
+        'exam': exam.form.toJson(),
+      },
     };
   }
 
@@ -476,11 +568,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         final limit = kIsWeb ? 1200000 : 1800000;
         var snap = _snapshot();
         var txt = jsonEncode(snap);
+        var stripped = false;
         if (txt.length > limit) {
           for (var i = 2; i < history.length; i++) {
             final h = history[i];
             for (final k in ['qImg', 'aImg']) {
               if (h.form[k] != null) h.form[k] = '';
+            }
+            if (h.form['pageImages'] is List) {
+              h.form['pageImages'] = <String>[];
+              stripped = true;
             }
             for (final m in h.chat) {
               if (m.image.isNotEmpty) m.image = '';
@@ -491,7 +588,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             final m = askList[i];
             if (m is Map) m['image'] = '';
           }
+          snap = _snapshot();
           txt = jsonEncode(snap);
+        }
+        if (stripped && !_lastSaveError.contains('图片已清理')) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!_disposed) _toast('存储空间紧张，旧记录中的图片已清理（文字报告保留）', 'warning');
+          });
         }
         if (txt.length > limit) {
           history = history.take(5).toList();
@@ -575,8 +678,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     toast.text = text;
     toast.theme = theme;
     toast.show = true;
+    toast.seq++;
     _toastTimer?.cancel();
     final dur = math.min(4200, math.max(2000, text.length * 70));
+    toast.durationMs = dur;
     _toastTimer = Timer(Duration(milliseconds: dur), () {
       toast.show = false;
       _changed();
@@ -618,12 +723,59 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _saveAll();
   }
 
-  void _addWeak(String kp) {
+  /// 标记薄弱知识点。ratio 为本次得分率：得分越低，掌握度下调越多。
+  void _markWeak(String kp, {double ratio = 0}) {
     final k = kp.trim();
-    if (k.isEmpty || memory.weak.contains(k)) return;
-    memory.weak.insert(0, k);
-    if (memory.weak.length > 6) memory.weak.removeLast();
+    if (k.isEmpty) return;
+    final i = memory.points.indexWhere((p) => p.kp == k);
+    if (i < 0) {
+      memory.points.insert(
+          0,
+          WeakPoint(
+            kp: k,
+            mastery: (1 - ratio).clamp(0.2, 0.7),
+            lastAt: DateTime.now().toIso8601String(),
+          ));
+    } else {
+      final p = memory.points[i];
+      p.mastery =
+          (p.mastery - (ratio >= 0.85 ? 0.05 : 0.2)).clamp(0.0, 1.0);
+      p.seen += 1;
+      p.lastAt = DateTime.now().toIso8601String();
+      memory.points.removeAt(i);
+      memory.points.insert(0, p);
+    }
+    if (memory.points.length > 12) memory.points.removeLast();
     _saveAll();
+  }
+
+  /// 练习有进步：提升掌握度并记录一次做对。
+  void _markProgress(String kp, {double delta = 0.3}) {
+    final k = kp.trim();
+    if (k.isEmpty) return;
+    final p = memory.points.where((x) => x.kp == k).firstOrNull;
+    if (p == null) return;
+    p.mastery = (p.mastery + delta).clamp(0.0, 1.0);
+    p.solved += 1;
+    p.lastAt = DateTime.now().toIso8601String();
+    _saveAll();
+  }
+
+  /// 批改完成后更新掌握度：优先用模型给出的 weakPoints，
+  /// 否则回退到「错因标题 ∩ 考查知识点」，宁可不标也不乱标。
+  void _applyWeakPoints(List<String> explicit, List<String> knowledge,
+      List<ReportError> errors, double ratio, {List<String>? extra}) {
+    var ks = explicit.where((k) => k.trim().isNotEmpty).toList();
+    if (ks.isEmpty) {
+      final titles = errors.map((e) => e.title).toList();
+      ks = knowledge.where((k) => titles.any((t) => t.contains(k) || k.contains(t))).toList();
+    }
+    if (ks.isEmpty && extra != null) {
+      ks = extra.where((k) => k.trim().isNotEmpty).toList();
+    }
+    for (final k in ks.take(2)) {
+      _markWeak(k, ratio: ratio);
+    }
   }
 
   String _fmtTime(String iso) {
@@ -655,7 +807,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     copyText(text, '当前设备不支持系统分享，内容已复制到剪贴板');
   }
 
-  void shareIntro() => shareText('拾学 AI · 错题助教', kIntroText);
+  void shareIntro() => shareText('拾学 AI · 错题批改', kIntroText);
   void shareMsg(ChatMsg m) => shareText('拾学 AI · 回答', m.text);
 
   /* 语音转文字：点麦克风弹出全屏遮罩 → 遮罩内按住说话 → 松手按落点判定「取消 / 完成」。
@@ -810,21 +962,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     navSeq++;
   }
 
+  /// 每个 Tab 独立保存页面栈，切走再切回时不丢失子页进度
+  final Map<String, List<NavSnap>> _tabNavStacks = <String, List<NavSnap>>{};
+
   void switchTab(String key) {
     FocusManager.instance.primaryFocus?.unfocus();
+    if (key == tab) return;
+    if (tab == 'ask' && key != 'ask') ask.focusIndex = -1;
+    _tabNavStacks[tab] = List<NavSnap>.from(navStack);
+    navStack = _tabNavStacks.remove(key) ?? <NavSnap>[];
     if (key == 'correct' && correctView == 'tutor') {
       final has =
           correctMode == 'single' ? single.report != null : exam.report != null;
       correctView = has ? 'report' : 'idle';
     }
-    if (key != tab) {
-      final a = _tabOrder.indexOf(tab);
-      final b = _tabOrder.indexOf(key);
-      tabDir = b >= a ? 1 : -1;
-      navStack.clear();
-      navBack = false;
-      navSeq++;
-    }
+    final a = _tabOrder.indexOf(tab);
+    final b = _tabOrder.indexOf(key);
+    tabDir = b >= a ? 1 : -1;
+    navBack = false;
+    navSeq++;
     tab = key;
     _changed();
   }
@@ -875,6 +1031,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       exam.report = null;
       exam.loading = false;
       exam.form = ExamForm();
+      exam.inputError = '';
     }
     currentId = '';
     tab = 'correct';
@@ -934,8 +1091,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     } else if (tab == 'correct' && correctView != 'idle') {
       correctView = 'idle';
       correctMode = 'single';
-    } else if (tab != 'correct') {
-      tab = 'correct';
+    } else if (tab != kRootTab) {
+      _tabNavStacks[tab] = <NavSnap>[];
+      tab = kRootTab;
+      navStack = _tabNavStacks.remove(kRootTab) ?? <NavSnap>[];
       correctMode = 'single';
       correctView = 'idle';
     } else {
@@ -966,7 +1125,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       goBack();
       return true;
     }
-    if (navStack.isNotEmpty || tab != 'correct' || correctView != 'idle') {
+    if (navStack.isNotEmpty || tab != kRootTab || correctView != 'idle') {
       goBack();
       return true;
     }
@@ -1060,6 +1219,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _typeMessage(ChatMsg msg, String full, {VoidCallback? onDone}) {
+    // 长答案直接整段显示，避免用户等待逐字动画
+    if (full.length > 600) {
+      msg.text = full;
+      msg.typing = false;
+      msg.pending = false;
+      _changed();
+      onDone?.call();
+      return;
+    }
     msg.text = '';
     msg.typing = true;
     _changed();
@@ -1105,7 +1273,26 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         single.form.aImg = data;
       }
       _imageHint();
+      _saveAll();
       _toast(isQuestion ? '题目照片已添加' : '作答照片已添加', 'success');
+    } catch (e) {
+      _toast('图片读取失败，请更换图片后重试', 'warning');
+    }
+  }
+
+  /// 整卷拍照：最多 9 张，超限提示。
+  Future<void> pickExamImages({String source = 'gallery'}) async {
+    try {
+      final data = await AppStore.pickImage(source);
+      if (data == null || data.isEmpty) return;
+      if (exam.form.pageImages.length >= 9) {
+        _toast('整卷最多上传 9 张照片', 'warning');
+        return;
+      }
+      exam.form.pageImages.add(data);
+      _imageHint();
+      _toast('第 ${exam.form.pageImages.length} 页已添加', 'success');
+      _changed();
     } catch (e) {
       _toast('图片读取失败，请更换图片后重试', 'warning');
     }
@@ -1251,28 +1438,44 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             '\n已查看你的作答与上方错因分析。如需追问，可点击下方问题，或直接输入你的疑问。',
       )
     ];
-    memory.checked += 1;
-    _touchStudy();
-    for (final k in report.knowledge.take(2)) {
-      _addWeak(k);
+    // 离线示例不进入真实学习统计与历史，避免污染 Memory 与连续天数。
+    if (!offline) {
+      memory.checked += 1;
+      _touchStudy();
+      _applyWeakPoints(report.weakPoints, report.knowledge, report.errors,
+          report.ratio);
     }
     final q = formSnap.question.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final entry = HistoryEntry(
-      kind: 'single',
-      title: q.isNotEmpty ? shortStem(q, 18) : '拍照批改',
-      time: DateTime.now().toIso8601String(),
-      report: report.toJson(),
-      form: formSnap.toJson(),
-      chat: single.chat.map((m) => ChatMsg.fromJson(m.toJson())).toList(),
-    );
-    currentId = pushHistory(entry);
+    if (!offline) {
+      report.originId = formSnap.originId;
+      report.originKind = formSnap.originKind;
+      final entry = HistoryEntry(
+        kind: 'single',
+        title: q.isNotEmpty ? shortStem(q, 18) : '拍照批改',
+        originId: formSnap.originId,
+        originKind: formSnap.originKind,
+        time: DateTime.now().toIso8601String(),
+        report: report.toJson(),
+        form: formSnap.toJson(),
+        chat: single.chat.map((m) => ChatMsg.fromJson(m.toJson())).toList(),
+      );
+      currentId = pushHistory(entry);
+      if (formSnap.originId != null && report.ratio >= 0.3) {
+        _markProgress(report.knowledge.isNotEmpty ? report.knowledge.first : '',
+            delta: report.ratio >= 0.85 ? 0.35 : 0.1);
+      }
+    }
+    if (offline) {
+      // 示例报告不关联任何历史，避免自评/讲题回写到上一条真实记录
+      currentId = '';
+    }
     single.loading = false;
     _stopPulse();
     correctMode = 'single';
     _pushSnap();
     correctView = 'report';
     if (offline) {
-      _toast('已回退到本地示例结果', 'warning');
+      _toast('已回退到本地示例结果，本次不计入统计', 'warning');
     } else {
       _toast('批改完成', 'success');
     }
@@ -1307,15 +1510,19 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (exam.loading) return;
     exam.inputError = '';
     final f = exam.form;
-    if (f.answers.trim().isEmpty) {
-      _toast('请先填写作答内容', 'warning');
+    if (f.answers.trim().isEmpty && f.pageImages.isEmpty) {
+      _toast('请先填写作答内容或上传整卷照片', 'warning');
       return;
     }
     if (f.rubric.trim().isEmpty) {
       _toast('请填写评分回执 / 评分标准', 'warning');
       return;
     }
-    final formSnap = ExamForm(answers: f.answers, rubric: f.rubric);
+    final formSnap = ExamForm(
+      answers: f.answers,
+      rubric: f.rubric,
+      pageImages: List<String>.from(f.pageImages),
+    );
     final token = LlmCancelToken();
     _examCancel = token;
     exam.loading = true;
@@ -1327,6 +1534,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (settings.mode == 'dify') {
       offline = true;
       offlineMsg = '本地示例结果：Dify 工作流目前只接入了单题批改；整卷批改请使用大模型 API。';
+      if (formSnap.pageImages.isNotEmpty) {
+        _toast('Dify 不支持整卷图片，请切换到「大模型 API」', 'warning');
+        openSettings();
+        return;
+      }
     } else {
       if (!settings.llmReady) {
         offline = true;
@@ -1356,24 +1568,28 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     exam.report = report;
     exam.loading = false;
     _stopPulse();
-    memory.checked += report.count > 0 ? report.count : 1;
-    _touchStudy();
-    for (final c in report.causes.take(2)) {
-      _addWeak(c.name);
+    if (!offline) {
+      memory.checked += report.count > 0 ? report.count : 1;
+      _touchStudy();
+      for (final c in report.causes.take(2)) {
+        _markWeak(c.name, ratio: 1 - report.rate / 100);
+      }
+      final entry = HistoryEntry(
+        kind: 'exam',
+        title: report.title.isEmpty ? '整卷批改' : report.title,
+        time: DateTime.now().toIso8601String(),
+        report: report.toJson(),
+        form: formSnap.toJson(),
+      );
+      currentId = pushHistory(entry);
+    } else {
+      currentId = '';
     }
-    final entry = HistoryEntry(
-      kind: 'exam',
-      title: report.title.isEmpty ? '整卷批改' : report.title,
-      time: DateTime.now().toIso8601String(),
-      report: report.toJson(),
-      form: formSnap.toJson(),
-    );
-    currentId = pushHistory(entry);
     correctMode = 'exam';
     _pushSnap();
     correctView = 'report';
     if (offline) {
-      _toast('已回退到本地示例结果', 'warning');
+      _toast('已回退到本地示例结果，本次不计入统计', 'warning');
     } else {
       _toast('整卷批改完成，失分点已写入 Memory', 'success');
     }
@@ -1433,6 +1649,29 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return lines.join('\n');
   }
 
+  /// 讲题上下文：文字 + 题目/作答原图（多模态）。
+  /// 纯图片批改时，讲题模型必须能看到原图，否则只能空谈错因。
+  List<Map<String, dynamic>> buildTutorParts() {
+    final parts = <Map<String, dynamic>>[
+      {'type': 'text', 'text': buildTutorContext()},
+    ];
+    if (single.form.qImg.isNotEmpty) {
+      parts.add(const {'type': 'text', 'text': '下面是原题照片，请以图中题目为准：'});
+      parts.add({
+        'type': 'image_url',
+        'image_url': {'url': single.form.qImg}
+      });
+    }
+    if (single.form.aImg.isNotEmpty) {
+      parts.add(const {'type': 'text', 'text': '下面是学生的手写作答照片：'});
+      parts.add({
+        'type': 'image_url',
+        'image_url': {'url': single.form.aImg}
+      });
+    }
+    return parts;
+  }
+
   void startTutor() {
     _pushSnap();
     correctView = 'tutor';
@@ -1475,7 +1714,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             : <ChatMsg>[];
         reply = await Llm.tutor(
           settings,
-          buildTutorContext(),
+          buildTutorParts(),
           prior,
           text,
           cancel: token,
@@ -1555,9 +1794,29 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     single.summarizing = false;
     single.summary = sum;
-    if (r.knowledge.isNotEmpty) _addWeak(r.knowledge[0]);
+    // 摘要的掌握判断只作展示，真正的掌握度由练习回写/用户自评决定。
     syncCurrentHistory();
-    _toast('会话摘要已生成，并写入 Memory', 'success');
+    _toast('会话摘要已生成', 'success');
+  }
+
+  /// 用户对本次批改的自评：直接更新掌握度，优先于 AI 摘要判断。
+  void rateReport(String value) {
+    final r = single.report;
+    if (r == null || r.offline || r.rated) return;
+    final kp = r.weakPoints.isNotEmpty
+        ? r.weakPoints.first
+        : (r.knowledge.isNotEmpty ? r.knowledge.first : '');
+    if (kp.isEmpty) return;
+    if (value == 'mastered') {
+      _markProgress(kp, delta: 0.3);
+      _toast('已记为掌握，将降低该题在每日推荐中的优先级', 'success');
+    } else {
+      _markWeak(kp, ratio: r.ratio);
+      _toast('已记为待巩固，将提高该题在每日推荐中的优先级');
+    }
+    r.rated = true;
+    syncCurrentHistory();
+    _changed();
   }
 
   void goHomeAfterSession() {
@@ -1609,16 +1868,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _saveAll();
   }
 
-  void practiceSimilar(SimilarQuestion s) =>
-      _fillSingleWithStem(s.stem, '已填入相似题，请填写作答后开始批改');
+  void practiceSimilar(SimilarQuestion s) => _fillSingleWithStem(
+        s.stem,
+        '已填入相似题，请填写作答后开始批改',
+        originId: s.stem,
+        originKind: 'similar',
+      );
 
-  void practiceDaily(DailyQuestion q) =>
-      _fillSingleWithStem(q.stem, '已将该题填入单题批改，请填写作答后开始批改');
+  void practiceDaily(DailyQuestion q) => _fillSingleWithStem(
+        q.stem,
+        '已将该题填入单题批改，请填写作答后开始批改',
+        originId: q.id,
+        originKind: 'daily',
+      );
 
   void practiceWeak(String w) {
+    // 包含匹配优先，避免旧库知识点措辞略有差异导致「去练习」无反应
     DailyQuestion? match;
     for (final q in dailyPool()) {
-      if (q.kp == w) {
+      if (q.kp == w || q.kp.contains(w) || w.contains(q.kp)) {
         match = q;
         break;
       }
@@ -1626,14 +1894,24 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (match != null) {
       practiceDaily(match);
     } else {
-      _toast('本地题库暂无「$w」相关题目，可在「答疑」中直接提问，或在设置中接入大模型 API 生成题目');
+      _fillSingleWithStem(
+        '请针对薄弱知识点「$w」自编一道题，或直接在下方输入题目后作答。',
+        '本地题库暂无「$w」，可自行出题或接入 AI 生成',
+        originId: 'weak-$w',
+        originKind: 'weak',
+      );
     }
   }
 
-  void _fillSingleWithStem(String stem, String tipText) {
+  void _fillSingleWithStem(String stem, String tipText,
+      {String? originId, String? originKind}) {
     resetSingle();
     currentId = '';
-    single.form.question = stem;
+    single.form = SingleForm(
+      question: stem,
+      originId: originId,
+      originKind: originKind,
+    );
     correctMode = 'single';
     correctView = 'input';
     tab = 'correct';
@@ -1651,6 +1929,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     ask.pendingImage = '';
     ask.inputError = '';
     ask.asking = false;
+    ask.focusIndex = -1;
     _saveAll();
     _changed();
   }
@@ -1684,6 +1963,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     ask.messages.add(
         ChatMsg(role: 'user', text: text.isEmpty ? '（图片）' : text, image: img));
+    ask.focusIndex = -1;
     ask.input = '';
     ask.pendingImage = '';
     ask.inputError = '';
@@ -1777,6 +2057,37 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  /// 从答疑消息流中提炼对话记录：每条用户提问 + 紧随的 AI 回复摘要
+  List<AskRecord> get askRecords {
+    final out = <AskRecord>[];
+    final msgs = ask.messages;
+    for (var i = 0; i < msgs.length; i++) {
+      final m = msgs[i];
+      if (m.role != 'user' || m.pending || m.typing) continue;
+      if (m.text.isEmpty && m.image.isEmpty) continue;
+      final q = m.text.trim().isEmpty ? '（图片提问）' : shortStem(m.text.trim(), 22);
+      var a = '';
+      if (i + 1 < msgs.length && msgs[i + 1].role == 'ai') {
+        a = shortStem(msgs[i + 1].text.trim(), 26);
+      }
+      out.add(AskRecord(i, q, a, m.image.isNotEmpty));
+    }
+    return out.reversed.toList();
+  }
+
+  /// 点击抽屉里的对话记录：切到答疑并定位到该消息
+  void openAskRecord(int index) {
+    drawerOpen = false;
+    sheet = '';
+    sheetBack.clear();
+    tab = 'ask';
+    ask.focusIndex = index;
+    navStack.clear();
+    navBack = false;
+    navSeq++;
+    _changed();
+  }
+
   String askTranscript() {
     return ask.messages
         .where((m) => !m.pending && !m.typing && m.text.isNotEmpty)
@@ -1807,7 +2118,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void setIntroFeedback(String v) {
     introFeedback = introFeedback == v ? '' : v;
     if (introFeedback.isNotEmpty) {
-      _toast(v == 'up' ? '感谢反馈' : '已记录，我们会继续改进', 'success');
+      _toast(v == 'up' ? '感谢反馈' : '已记录到本机', 'success');
     } else {
       _toast('已取消反馈');
     }
@@ -1816,7 +2127,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   void setMsgFeedback(ChatMsg m, String v) {
     m.feedback = m.feedback == v ? '' : v;
     if (m.feedback.isNotEmpty) {
-      _toast(v == 'up' ? '感谢反馈' : '已记录，我们会继续改进', 'success');
+      _toast(v == 'up' ? '感谢反馈' : '已记录到本机', 'success');
     } else {
       _toast('已取消反馈');
     }
@@ -1831,6 +2142,14 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /* ---------------- 每日一题 ---------------- */
   Future<void> nextDaily() async {
     if (daily.loading) return;
+    // 把当前三题加入排除集，保证「换一批」真的换题
+    for (final q in dailyList) {
+      final k = q.stem.substring(0, q.stem.length.clamp(0, 12));
+      if (!daily.shownStems.contains(k)) daily.shownStems.add(k);
+    }
+    if (daily.shownStems.length > 12) {
+      daily.shownStems.removeRange(0, daily.shownStems.length - 12);
+    }
     if (settings.llmReady) {
       daily.loading = true;
       _changed();
@@ -1839,7 +2158,6 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         _toast('已由 AI 按薄弱点生成新题', 'success');
       } catch (e) {
         daily.ai = null;
-        daily.offset = (daily.offset + 3) % dailyPool().length;
         _toast('AI 出题失败，已换用本地题库：${errText(e)}', 'warning');
       }
       daily.loading = false;
@@ -1847,14 +2165,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _changed();
       return;
     }
-    if (settings.mode == 'llm') {
-      // 未配置时用本地题库轮换，避免一直只弹 Toast
-      _toast('未配置 API，已从本地题库更换一批题目');
-    } else {
-      _toast('Dify 仅支持单题批改，已从本地题库更换一批题目');
-    }
+    _toast(settings.mode == 'llm'
+        ? '未配置 API，已从本地题库按薄弱点与学科重新挑选'
+        : 'Dify 仅支持单题批改，已从本地题库重新挑选');
     daily.ai = null;
-    daily.offset = (daily.offset + 3) % dailyPool().length;
     await _saveAll();
     _changed();
   }
@@ -2014,6 +2328,25 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             : '已切换为深色主题', 'success');
   }
 
+  /* ---------------- 内置输入法 ---------------- */
+  void setImeEnabled(bool on) {
+    if (settings.imeEnabled == on) return;
+    settings.imeEnabled = on;
+    ime.setEnabled(on);
+    _saveAll();
+    _changed();
+    _toast(on ? '已开启内置输入法' : '已关闭内置输入法', 'success');
+  }
+
+  void setImeLayout(String layout) {
+    final next = layout == 't9' ? 't9' : 'qwerty';
+    if (settings.imeLayout == next) return;
+    settings.imeLayout = next;
+    ime.setLayout(next);
+    _saveAll();
+    _changed();
+  }
+
   /* ---------------- 开发者选项 ---------------- */
   void _onLlmLog(LlmLog log) {
     if (!devMode) return;
@@ -2038,18 +2371,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
-  void tapVersion() {
+  /// 返回 true 表示已点满 7 次，调用方应弹出开发者选项选择框，
+  /// 由用户确认「开启」后才真正开启。
+  bool tapVersion() {
     if (devMode) {
       _toast('开发者选项已开启，可在关于软件中关闭', 'default');
-      return;
+      return false;
     }
     _versionTaps++;
     if (_versionTaps >= 7) {
       _versionTaps = 0;
-      toggleDevMode(value: true);
+      return true;
     } else if (_versionTaps >= 4) {
       _toast('再点击 ${7 - _versionTaps} 次即可开启开发者选项', 'default');
     }
+    return false;
   }
 
   void toggleDevMode({bool? value}) {
@@ -2249,6 +2585,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         if (form is Map) {
           form['qImg'] = '';
           form['aImg'] = '';
+          form['pageImages'] = <String>[];
         }
         final chat = h['chat'];
         if (chat is List) {
@@ -2326,6 +2663,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         settings.accent = 'green';
         if (settings.theme != 'light' && settings.theme != 'dark' && settings.theme != 'system') settings.theme = 'dark';
         C.setDark(isDark);
+        ime.setEnabled(settings.imeEnabled);
+        ime.setLayout(settings.imeLayout);
       }
       final askData = data['ask'];
       if (askData is Map && askData['messages'] is List) {
@@ -2410,6 +2749,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     memory = Memory();
     settings = Settings();
     C.setDark(isDark);
+    ime.setEnabled(false);
+    ime.setLayout('qwerty');
     settingsDraft = Settings();
     daily.ai = null;
     daily.offset = 0;
@@ -2422,7 +2763,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     closeSheet();
     sheet = '';
     sheetBack.clear();
-    tab = 'correct';
+    tab = kRootTab;
     correctMode = 'single';
     correctView = 'idle';
     _resetNav();

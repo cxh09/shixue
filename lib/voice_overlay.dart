@@ -228,6 +228,10 @@ class _VoiceOverlayState extends State<VoiceOverlay>
                                 child: _buildDot(dotColor, holding),
                               ),
                               const SizedBox(height: 10),
+                              if (phase == 'recording')
+                                Text('最长 30 秒，到时自动结束',
+                                    style: ts(11.5, color: Color(0xB3FFFFFF))),
+                              const SizedBox(height: 6),
                               Semantics(
                                 liveRegion: true,
                                 label: status,

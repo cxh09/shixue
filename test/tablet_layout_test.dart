@@ -9,6 +9,7 @@ import 'package:shixue_ai/responsive.dart';
 import 'package:shixue_ai/scan.dart';
 import 'package:shixue_ai/shell.dart';
 import 'package:shixue_ai/state.dart';
+import 'package:shixue_ai/tabs/correct.dart';
 import 'package:shixue_ai/tabs/daily.dart';
 import 'package:shixue_ai/widgets.dart';
 
@@ -189,28 +190,31 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('平板横屏：助教首页三入口并排，无溢出', (WidgetTester tester) async {
+  testWidgets('平板横屏：批改首页分段下方直接输入与提交，无每日一题入口', (WidgetTester tester) async {
     final app = await bootTablet(tester);
-    // 内容列宽与「编辑资料」设置页一致（720），三格在 688 宽内容区内并排均分
-    final frame = tester.widget<MaxWidthFrame>(find
-        .ancestor(of: find.text('单题批改'), matching: find.byType(MaxWidthFrame))
-        .first);
-    expect(frame.maxWidth, kSheetMaxWidth);
-    final tile = find
-        .ancestor(of: find.text('单题批改'), matching: find.byType(Container))
-        .first;
-    expect(tester.getSize(tile).width, closeTo((kSheetMaxWidth - 32 - 24) / 3, 1.0));
-    final a = tester.getTopLeft(find.text('单题批改'));
-    final b = tester.getTopLeft(find.text('整卷批改'));
-    final c = tester.getTopLeft(find.text('每日一题'));
-    expect(a.dy, closeTo(b.dy, 1.0));
-    expect(b.dy, closeTo(c.dy, 1.0));
-    expect(a.dx, lessThan(b.dx));
-    expect(b.dx, lessThan(c.dx));
-    // 首页只保留三个功能入口，不再展示会话式文案、操作栏、全部产物与底部输入条
-    expect(find.textContaining('把不会的题'), findsNothing);
-    expect(find.textContaining('全部产物'), findsNothing);
-    expect(find.textContaining('输入题目，或拍照批改'), findsNothing);
+    app.switchTab('correct');
+    await settle(tester);
+    // 顶部与「每日」页同款分段控件：固定宽 240、水平居中
+    final sw = find.byKey(const ValueKey('correct-sub-switch'));
+    expect(sw, findsOneWidget);
+    expect(tester.getSize(sw).width, 240);
+    final correct = find.byType(CorrectTab);
+    expect(tester.getCenter(sw).dx, closeTo(tester.getCenter(correct).dx, 0.5));
+
+    // 首页直接展示表单与提交按钮，无入口卡 / 每日一题
+    expect(find.text('题目'), findsOneWidget);
+    expect(find.text('你的作答'), findsOneWidget);
+    expect(find.text('开始批改'), findsOneWidget);
+    expect(find.text('每日一题'), findsNothing);
+
+    // 切到整卷后，表单改为整卷字段，仍可直接提交
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is Text && w.data == '整卷批改' && w.style?.fontSize == 13.5));
+    await settle(tester);
+    expect(app.correctMode, 'exam');
+    expect(find.text('作答内容'), findsOneWidget);
+    expect(find.text('开始批改'), findsOneWidget);
+    expect(find.text('每日一题'), findsNothing);
     expect(tester.takeException(), isNull);
     app.dispose();
   });

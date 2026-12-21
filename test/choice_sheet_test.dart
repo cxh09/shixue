@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
@@ -6,6 +7,14 @@ import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/tabs/daily.dart';
 import 'package:shixue_ai/theme.dart';
 import 'package:shixue_ai/widgets.dart';
+
+/// 模拟 Android 系统返回键
+Future<void> popRoute(WidgetTester tester) async {
+  final packet =
+      const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute'));
+  await tester.binding.defaultBinaryMessenger
+      .handlePlatformMessage('flutter/navigation', packet, (_) {});
+}
 
 void main() {
   Future<AppState> boot(WidgetTester tester) async {
@@ -188,6 +197,33 @@ void main() {
     await settle(tester);
     expect(find.byType(ButtonStrip), findsNothing);
     expect(app.correctMode, 'exam');
+
+    app.dispose();
+  });
+
+  testWidgets('面板打开时系统返回键先关闭面板，不穿透到后面的页面', (WidgetTester tester) async {
+    final app = await boot(tester);
+    app.goCorrect('single');
+    await tester.pump(const Duration(milliseconds: 420));
+    expect(app.correctView, isNot('idle'));
+
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16));
+    await settle(tester);
+    expect(find.byType(ButtonStrip), findsOneWidget);
+    expect(openSheetCount, 1);
+
+    // 第一次返回：只关闭面板，后面的批改子页面保持不动
+    await popRoute(tester);
+    await settle(tester);
+    expect(find.byType(ButtonStrip), findsNothing);
+    expect(openSheetCount, 0);
+    expect(app.correctView, isNot('idle'));
+
+    // 面板已关，再按返回才回退页面
+    await popRoute(tester);
+    await settle(tester);
+    expect(app.correctView, 'idle');
 
     app.dispose();
   });

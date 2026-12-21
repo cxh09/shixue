@@ -8,6 +8,70 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
+/// 题卡内的折叠答案区：默认收起，避免一进来就看到答案。
+class _AnswerFold extends StatefulWidget {
+  final DailyQuestion q;
+  const _AnswerFold(this.q, {Key? key}) : super(key: key);
+  @override
+  State<_AnswerFold> createState() => _AnswerFoldState();
+}
+
+class _AnswerFoldState extends State<_AnswerFold> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.q;
+    if (q.answer.isEmpty && q.analysis.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_open ? '收起参考答案' : '查看参考答案',
+                    style: ts(12, w: FontWeight.w600, color: app.accent.hex)),
+                const SizedBox(width: 4),
+                Icon(_open ? LucideIcons.chevronUp : LucideIcons.chevronDown,
+                    size: 14, color: app.accent.hex),
+              ],
+            ),
+          ),
+        ),
+        if (_open)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(
+              color: C.fill2,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MdText('**答案：** ${q.answer}',
+                    size: 12.5, color: C.text, height: 1.55, dense: true),
+                if (q.analysis.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  MdText('**解析：** ${q.analysis}',
+                      size: 12, color: C.text2, height: 1.55, dense: true),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  AppState get app => AppScope.of(context);
+}
+
 class DailyTab extends StatelessWidget {
   final AppState app;
   const DailyTab(this.app, {Key? key}) : super(key: key);
@@ -103,7 +167,10 @@ class DailyTab extends StatelessWidget {
             children: [
               _memCell('${app.memory.days}', '天连续学习'),
               const SizedBox(width: 10),
-              _memCell('${app.memory.checked}', '题已批改'),
+              _memCell('${_dueCount()}', '待复习', onTap: () {
+                app.dailySub = 'weak';
+                app.touch();
+              }),
               const SizedBox(width: 10),
               _memCell('${app.memory.weak.length}', '个薄弱点'),
             ],
@@ -189,24 +256,40 @@ class DailyTab extends StatelessWidget {
     );
   }
 
-  Widget _memCell(String num, String label) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
-        decoration: BoxDecoration(
-          color: C.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: C.lineSoft),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(num, style: ts(20, w: FontWeight.w700, color: C.strong, h: 1.15)),
-            const SizedBox(height: 3),
-            Text(label, style: ts(11, color: C.text2)),
-          ],
-        ),
+  int _dueCount() {
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    return app.memory.points.where((p) {
+      if (!p.isWeak) return false;
+      final t = DateTime.tryParse(p.lastAt);
+      return t == null || t.isBefore(cutoff);
+    }).length;
+  }
+
+  Widget _memCell(String num, String label, {VoidCallback? onTap}) {
+    final cell = Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 11),
+      decoration: BoxDecoration(
+        color: C.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: C.lineSoft),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(num, style: ts(20, w: FontWeight.w700, color: C.strong, h: 1.15)),
+          const SizedBox(height: 3),
+          Text(label, style: ts(11, color: C.text2)),
+        ],
+      ),
+    );
+    return Expanded(
+      child: onTap == null
+          ? cell
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: cell,
+            ),
     );
   }
 
@@ -247,6 +330,7 @@ class DailyTab extends StatelessWidget {
             decoration: BoxDecoration(color: C.lineSoft, borderRadius: BorderRadius.circular(10)),
             child: MdText(q.reason, size: 12, color: C.text2, height: 1.55, dense: true),
           ),
+          _AnswerFold(q, key: ValueKey('answer-${q.id}-${q.stem}')),
           Align(
             alignment: Alignment.centerRight,
             child: GestureDetector(
@@ -283,7 +367,7 @@ class DailyTab extends StatelessWidget {
         ],
       );
     }
-    final weak = app.memory.weak;
+    final weak = app.memory.weakPointsSorted.map((p) => p.kp).toList();
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
       children: [

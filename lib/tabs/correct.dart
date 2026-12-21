@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -69,156 +71,82 @@ class _IdleView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 内容列宽与「编辑资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称
     return MaxWidthFrame(
-      maxWidth: kSheetMaxWidth,
+      maxWidth: kPageMaxWidth,
       child: Column(
         children: [
-          MHead(
-          left: RoundBtn(
-            icon: LucideIcons.menu,
-            tooltip: '任务列表',
-            onTap: () {
-              app.drawerOpen = true;
-              app.touch();
-            },
+          // 与「每日」页一致：顶部分段控件固定宽度、水平居中
+          SizedBox(
+            height: 56,
+            child: Center(child: _subSwitch()),
           ),
-          title: '错题助教',
-          onTitleTap: app.openSettings,
-          right: RoundBtn(
-              icon: LucideIcons.plus, tooltip: '新建任务', onTap: app.newTask),
-        ),
-        Expanded(
-          child: DrawerSwipeArea(
-            child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          Expanded(child: _InputView(app, embedded: true)),
+        ],
+      ),
+    );
+  }
+
+  Widget _subSwitch() {
+    final accent = app.accent;
+    const opts = [
+      MapEntry('单题批改', 'single'),
+      MapEntry('整卷批改', 'exam'),
+    ];
+    final idx = app.correctMode == 'exam' ? 1 : 0;
+    return Container(
+      key: const ValueKey('correct-sub-switch'),
+      width: 240,
+      height: 36,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: C.fill2, borderRadius: BorderRadius.circular(18)),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: ButtonStrip.kAnim,
+            curve: Curves.easeOutCubic,
+            alignment: idx == 0 ? Alignment.centerLeft : Alignment.centerRight,
+            child: Container(
+              width: 117,
+              height: 30,
+              decoration: BoxDecoration(color: accent.hex, borderRadius: BorderRadius.circular(15)),
+            ),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (app.needsSetup) SetupBanner(app),
-              const SizedBox(height: 12),
-              LayoutBuilder(builder: (context, box) {
-                final tiles = <Widget>[
-                  _ArtifactTile(
-                    icon: LucideIcons.fileText,
-                    colors: const [Color(0xFF8062FF), Color(0xFF5A3FE0)],
-                    title: '单题批改',
-                    sub: '分数 · 错因 · 相似题',
-                    onTap: () => app.goCorrect('single'),
-                  ),
-                  _ArtifactTile(
-                    icon: LucideIcons.clipboardList,
-                    colors: const [Color(0xFF538FFF), Color(0xFF2C63DB)],
-                    title: '整卷批改',
-                    sub: '总分 · 小题 · 错因一览',
-                    onTap: () => app.goCorrect('exam'),
-                  ),
-                  _ArtifactTile(
-                    icon: LucideIcons.calendarCheck,
-                    colors: const [Color(0xFF14D7A1), Color(0xFF079E78)],
-                    title: '每日一题',
-                    sub: 'Memory 推荐 3 道题',
+              for (final o in opts)
+                Semantics(
+                  button: true,
+                  selected: o.value == app.correctMode,
+                  label: o.key,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () {
-                      app.dailySub = 'rec';
-                      app.switchTab('home');
+                      if (o.value == app.correctMode) return;
+                      app.correctMode = o.value;
+                      app.touch();
                     },
+                    child: SizedBox(
+                      width: 117,
+                      height: 30,
+                      child: Center(
+                        child: Text(
+                          o.key,
+                          style: ts(13.5,
+                              w: FontWeight.w700,
+                              color: o.value == app.correctMode ? accent.ink : C.text2),
+                        ),
+                      ),
+                    ),
                   ),
-                ];
-                // 列宽收窄为 720 后（内容区 688），三格并排仍可容纳，断点相应下调
-                if (box.maxWidth < 640) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: tiles,
-                  );
-                }
-                return IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < tiles.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 12),
-                        Expanded(child: tiles[i]),
-                      ],
-                    ],
-                  ),
-                );
-              }),
+                ),
             ],
           ),
-          ),
-        ),
-      ],
+        ],
       ),
     );
   }
-}
 
-class _ArtifactTile extends StatelessWidget {
-  final IconData icon;
-  final List<Color> colors;
-  final String title;
-  final String sub;
-  final VoidCallback onTap;
-
-  const _ArtifactTile({
-    Key? key,
-    required this.icon,
-    required this.colors,
-    required this.title,
-    required this.sub,
-    required this.onTap,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Semantics(
-        button: true,
-        label: '$title，$sub',
-        child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            color: C.card,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: C.lineSoft),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: colors),
-                ),
-                child: Icon(icon, size: 22, color: Colors.white),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        style: ts(15.5, w: FontWeight.w600, color: C.text)),
-                    const SizedBox(height: 3),
-                    Text(sub, style: ts(12, color: C.text2)),
-                  ],
-                ),
-              ),
-              Icon(LucideIcons.arrowUpRight, size: 18, color: C.text3),
-            ],
-          ),
-        ),
-      ),
-      ),
-    );
-  }
 }
 
 /* ============================================================
@@ -226,7 +154,10 @@ class _ArtifactTile extends StatelessWidget {
  * ============================================================ */
 class _InputView extends StatefulWidget {
   final AppState app;
-  const _InputView(this.app, {Key? key}) : super(key: key);
+
+  /// 嵌入首页分段下方：省去 MHead / 模式胶囊，只保留表单与提交按钮
+  final bool embedded;
+  const _InputView(this.app, {Key? key, this.embedded = false}) : super(key: key);
 
   @override
   State<_InputView> createState() => _InputViewState();
@@ -252,20 +183,34 @@ class _InputViewState extends State<_InputView> {
       _ea.text = app.exam.form.answers;
       _er.text = app.exam.form.rubric;
       _q.addListener(() {
-        if (app.single.form.question != _q.text)
+        if (app.single.form.question != _q.text) {
           app.single.form.question = _q.text;
+          app.saveDraftSoon();
+        }
       });
       _a.addListener(() {
-        if (app.single.form.answer != _a.text) app.single.form.answer = _a.text;
+        if (app.single.form.answer != _a.text) {
+          app.single.form.answer = _a.text;
+          app.saveDraftSoon();
+        }
       });
       _r.addListener(() {
-        if (app.single.form.rubric != _r.text) app.single.form.rubric = _r.text;
+        if (app.single.form.rubric != _r.text) {
+          app.single.form.rubric = _r.text;
+          app.saveDraftSoon();
+        }
       });
       _ea.addListener(() {
-        if (app.exam.form.answers != _ea.text) app.exam.form.answers = _ea.text;
+        if (app.exam.form.answers != _ea.text) {
+          app.exam.form.answers = _ea.text;
+          app.saveDraftSoon();
+        }
       });
       _er.addListener(() {
-        if (app.exam.form.rubric != _er.text) app.exam.form.rubric = _er.text;
+        if (app.exam.form.rubric != _er.text) {
+          app.exam.form.rubric = _er.text;
+          app.saveDraftSoon();
+        }
       });
     } else {
       _sync(_q, app.single.form.question);
@@ -383,7 +328,7 @@ class _InputViewState extends State<_InputView> {
           const FieldLabel('作答内容', badge: '必选'),
           MTextArea(
               controller: _ea,
-              hint: '按题号粘贴各题作答（整卷批改目前仅支持文字）…',
+              hint: '按题号粘贴各题作答，或在下方拍照上传整卷…',
               minLines: 7,
               maxLines: 14),
         ],
@@ -401,29 +346,33 @@ class _InputViewState extends State<_InputView> {
               hint: '各题分值、评分细则，例如：1–2 单选各 5 分；4–5 解答各 15 分，按步骤给分…',
               minLines: 4,
               maxLines: 10),
-          const HintText('先给出总分与各小题分数，再汇总成错因一览；如需拍摄整卷识别，请使用「单题批改」逐题上传'),
+          const HintText('先给出总分与各小题分数，再汇总成错因一览'),
         ],
       ),
     );
 
+    final examImageGrid = Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: _ExamImageGrid(app),
+    );
+
     final leftFields = single
         ? <Widget>[uploadRow, const SizedBox(height: 16), questionField]
-        : <Widget>[examAnswersField];
+        : <Widget>[examAnswersField, examImageGrid];
     final rightFields =
         single ? <Widget>[answerField, rubricField] : <Widget>[examRubricField];
 
-    return MaxWidthFrame(
-      maxWidth: kPageMaxWidth,
-      child: Column(
+    final form = Column(
         children: [
-          MHead(
-            left: RoundBtn(
-                icon: LucideIcons.chevronLeft,
-                tooltip: '返回',
-                onTap: app.goBack),
-            title: single ? '单题答疑' : '整卷批改',
-            right: TextBtn('填入示例', onTap: app.fillSampleForCurrent),
-          ),
+          if (!widget.embedded)
+            MHead(
+              left: RoundBtn(
+                  icon: LucideIcons.chevronLeft,
+                  tooltip: '返回',
+                  onTap: app.goBack),
+              title: single ? '单题答疑' : '整卷批改',
+              right: TextBtn('填入示例', onTap: app.fillSampleForCurrent),
+            ),
           Expanded(
             child: DrawerSwipeArea(
               child: ListView(
@@ -431,7 +380,16 @@ class _InputViewState extends State<_InputView> {
                   ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
               children: [
-                Align(
+                if (widget.embedded)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: TextBtn('填入示例', onTap: app.fillSampleForCurrent),
+                    ),
+                  )
+                else
+                  Align(
                   alignment: Alignment.centerLeft,
                   child: Padding(
                     padding: const EdgeInsets.only(top: 2, bottom: 16),
@@ -455,6 +413,31 @@ class _InputViewState extends State<_InputView> {
                     ),
                   ),
                 ),
+                if (app.capability(single ? 'single' : 'exam') == 'llmOnly' ||
+                    app.capability(single ? 'single' : 'exam') == 'noImage')
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: C.fill2,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: C.lineSoft),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.info, size: 15, color: C.text3),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${app.capabilityHint(single ? 'single' : 'exam')} · 将使用本地示例结果，不计入学习统计',
+                            style: ts(11.5, color: C.text2),
+                          ),
+                        ),
+                        TextBtn('去接入', onTap: app.openSettings),
+                      ],
+                    ),
+                  ),
                 if ((single
                         ? app.single.inputError
                         : app.exam.inputError)
@@ -521,8 +504,10 @@ class _InputViewState extends State<_InputView> {
             ),
           ),
         ],
-      ),
-    );
+      );
+    return widget.embedded
+        ? form
+        : MaxWidthFrame(maxWidth: kPageMaxWidth, child: form);
   }
 }
 
@@ -649,6 +634,109 @@ class _UploadTile extends StatelessWidget {
   }
 }
 
+/// 整卷多页照片网格：最多 9 张，支持拍照/相册、预览、删除。
+class _ExamImageGrid extends StatelessWidget {
+  final AppState app;
+  const _ExamImageGrid(this.app, {Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final imgs = app.exam.form.pageImages;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FieldLabel('整卷照片', badge: '可选', optional: true),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (var i = 0; i < imgs.length; i++)
+              SizedBox(
+                width: 88,
+                height: 88,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: '预览第 ${i + 1} 页',
+                      child: GestureDetector(
+                        key: ValueKey('exam-page-$i'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () =>
+                            showImageViewer(context, imgs[i], tag: '整卷第${i + 1}页'),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.memory(
+                            decodeDataUrl(imgs[i]) ?? Uint8List(0),
+                            width: 88,
+                            height: 88,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: -5,
+                      top: -5,
+                      child: GestureDetector(
+                        onTap: () {
+                          app.exam.form.pageImages.removeAt(i);
+                          app.touch();
+                        },
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                              color: Color(0xA6000000), shape: BoxShape.circle),
+                          child: const Icon(LucideIcons.x,
+                              size: 13, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (imgs.length < 9)
+              Semantics(
+                button: true,
+                label: '添加整卷照片',
+                child: GestureDetector(
+                  key: const ValueKey('exam-add-page'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => pickImageWithSheet(context,
+                      onPicked: (s) => app.pickExamImages(source: s)),
+                  child: Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      color: C.field,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: C.line2),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(LucideIcons.camera, size: 20, color: C.text2),
+                        const SizedBox(height: 4),
+                        Text('添加照片', style: ts(11, color: C.text2)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        HintText('可拍摄整卷各页，AI 会识别图中题目与作答；最多 9 张'),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+}
+
 /* ============================================================
  * 1.3 单题报告
  * ============================================================ */
@@ -678,6 +766,7 @@ class _SingleReportView extends StatelessWidget {
               child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
               children: [
+                if (r.offline) DemoBanner(msg: r.offlineMsg, app: app),
                 LayoutBuilder(builder: (context, box) {
                   final left = <Widget>[
                 CardBox(
@@ -960,7 +1049,24 @@ class _SingleReportView extends StatelessWidget {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!r.offline && !r.rated)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Row(
+                          children: [
+                            Text('这次真的掌握了吗？',
+                                style: ts(11.5, color: C.text3)),
+                            const SizedBox(width: 10),
+                            TextBtn('已掌握', onTap: () => app.rateReport('mastered')),
+                            const SizedBox(width: 4),
+                            TextBtn('还要练', onTap: () => app.rateReport('review')),
+                          ],
+                        ),
+                      ),
+                    Row(
                   children: [
                     Expanded(
                       child: _SimilarCta(
@@ -971,6 +1077,8 @@ class _SingleReportView extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(child: CtaBtn('开始讲题', onTap: app.startTutor)),
+                  ],
+                ),
                   ],
                 ),
               ),
@@ -1011,6 +1119,7 @@ class _ExamReportView extends StatelessWidget {
               child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
               children: [
+                if (r.offline) DemoBanner(msg: r.offlineMsg, app: app),
                 LayoutBuilder(builder: (context, box) {
                   final scoreCard = CardBox(
                 gradient: LinearGradient(
@@ -1653,6 +1762,49 @@ class BlockHead extends StatelessWidget {
         children: [
           Text(title, style: ts(15, w: FontWeight.w700, color: C.text)),
           if (sub != null) Text(sub!, style: ts(11, color: C.text3)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 离线示例的醒目提示卡：明确告知分数为演示内容，且不计入学习统计。
+class DemoBanner extends StatelessWidget {
+  final String msg;
+  final AppState app;
+  const DemoBanner({Key? key, required this.msg, required this.app})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: C.fill2,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: C.amber),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(LucideIcons.circleAlert, size: 18, color: C.amber),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('示例结果 · 不计入学习统计',
+                    style: ts(13, w: FontWeight.w700, color: C.amber)),
+                const SizedBox(height: 4),
+                Text('本次分数与诊断均为演示内容，不会保存到历史、薄弱点或连续天数。',
+                    style: ts(11.5, color: C.text2, h: 1.5)),
+                const SizedBox(height: 8),
+                TextBtn('去接入 AI', onTap: app.openSettings),
+              ],
+            ),
+          ),
         ],
       ),
     );

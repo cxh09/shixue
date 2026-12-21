@@ -270,6 +270,17 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     final secondary = pages.length > 1;
     return WillPopScope(
       onWillPop: () async {
+        // 内置键盘展开时，系统返回键优先收起键盘
+        if (app.ime.visible) {
+          app.ime.hide();
+          return false;
+        }
+        // 底部选择面板打开时，系统返回键优先关闭最上层面板，
+        // 而不是穿透到面板后面的页面（面板路由在内层 Navigator，收不到系统返回键）
+        if (openSheetCount > 0) {
+          _navKey.currentState?.maybePop();
+          return false;
+        }
         return !app.handleBack();
       },
       child: Scaffold(
@@ -336,11 +347,18 @@ class RootTabs extends StatefulWidget {
 }
 
 class _RootTabsState extends State<RootTabs>
-    with SingleTickerProviderStateMixin {
-  // 顺序与下方 tabWidgets 一一对应：答疑 / 每日 / 助教 / 我的
+    with TickerProviderStateMixin {
+  // 顺序与下方 tabWidgets 一一对应：答疑 / 每日 / 批改 / 我的
   static const _tabs = ['ask', 'home', 'correct', 'mine'];
 
   late final AnimationController _ctrl;
+
+  /// 底部 Tab 栏收起动画：输入时（内置 IME 或系统键盘弹出）平滑收回，
+  /// 与键盘展开动画同步（200ms / easeOutCubic）。
+  late final AnimationController _barCtrl;
+  late final CurvedAnimation _barCurve;
+  bool _barHidden = false;
+
   int _current = 0;
   int _previous = 0;
 
@@ -349,14 +367,46 @@ class _RootTabsState extends State<RootTabs>
     super.initState();
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 300), value: 1);
+    _barCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 200), value: 1);
+    _barCurve = CurvedAnimation(parent: _barCtrl, curve: Curves.easeOutCubic);
+    widget.app.ime.addListener(_onKeyboardChanged);
     _current = _indexOf(widget.tab);
     _previous = _current;
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 系统键盘的 viewInsets 变化会走到这里；内置 IME 走 ime 监听器
+    _syncBar(_keyboardVisible);
+  }
+
+  @override
   void dispose() {
+    widget.app.ime.removeListener(_onKeyboardChanged);
+    _barCurve.dispose();
+    _barCtrl.dispose();
     _ctrl.dispose();
     super.dispose();
+  }
+
+  /// 内置 IME 聚焦，或系统软键盘顶起 viewInsets，均视为「正在输入」
+  bool get _keyboardVisible =>
+      widget.app.ime.visible || MediaQuery.viewInsetsOf(context).bottom > 0;
+
+  void _onKeyboardChanged() {
+    if (mounted) _syncBar(_keyboardVisible);
+  }
+
+  void _syncBar(bool hide) {
+    if (hide == _barHidden) return;
+    _barHidden = hide;
+    if (hide) {
+      _barCtrl.reverse();
+    } else {
+      _barCtrl.forward();
+    }
   }
 
   int _indexOf(String t) {
@@ -427,7 +477,15 @@ class _RootTabsState extends State<RootTabs>
         child: Column(
           children: [
             Expanded(child: content),
-            _TabBar(app, widget.tab),
+            // 输入时收起底部 Tab 栏，键盘收回后平滑展开
+            SizeTransition(
+              sizeFactor: _barCurve,
+              alignment: Alignment.bottomCenter,
+              child: FadeTransition(
+                opacity: _barCurve,
+                child: _TabBar(app, widget.tab),
+              ),
+            ),
           ],
         ),
       ),
@@ -491,7 +549,7 @@ class _NavRail extends StatelessWidget {
           const SizedBox(height: 12),
           _item(LucideIcons.compass, '答疑', 'ask', accent),
           _item(LucideIcons.alarmClock, '每日', 'home', accent),
-          _item(LucideIcons.messageCircle, '助教', 'correct', accent),
+          _item(LucideIcons.messageCircle, '批改', 'correct', accent),
           _item(LucideIcons.user, '我的', 'mine', accent),
         ],
       ),
@@ -558,7 +616,7 @@ class _TabBar extends StatelessWidget {
         children: [
           _tab(LucideIcons.compass, '答疑', 'ask', accent),
           _tab(LucideIcons.alarmClock, '每日', 'home', accent),
-          _tab(LucideIcons.messageCircle, '助教', 'correct', accent),
+          _tab(LucideIcons.messageCircle, '批改', 'correct', accent),
           _tab(LucideIcons.user, '我的', 'mine', accent),
         ],
       ),

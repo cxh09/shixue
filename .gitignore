@@ -47,3 +47,11 @@ app.*.map.json
 
 # Local test screenshots
 .screenshots/
+
+# 含本地密钥的打包脚本
+/build_apk.bat
+
+# 本地构建产物 / 临时截图 / 工作区数据
+/artifacts/
+/.tmp_shots/
+/.workbuddy/

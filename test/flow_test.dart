@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
 import 'package:shixue_ai/engine.dart';
+import 'package:shixue_ai/models.dart';
 import 'package:shixue_ai/state.dart';
 
 void main() {
@@ -28,6 +29,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
     expect(app.correctView, 'report');
     expect(tester.takeException(), isNull);
+    // 示例报告不再写入历史；这里补一条真实记录以验证历史打开流程
+    expect(app.history.isEmpty, true);
+    app.pushHistory(HistoryEntry(
+      kind: 'single',
+      title: '历史记录',
+      time: DateTime.now().toIso8601String(),
+      report: app.single.report!.toJson(),
+      form: app.single.form.toJson(),
+    ));
 
     // 报告 → 重新批改（应回到输入页，不报错）
     app.resetCurrent();

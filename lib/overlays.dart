@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import 'engine.dart';
 import 'models.dart';
@@ -116,11 +116,20 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
     final accent = app.accent;
     final q = _query.trim().toLowerCase();
     final searching = q.isNotEmpty;
+    // 抽屉内容随所在 Tab 变化：答疑显示对话记录，批改显示批改记录
+    final isAsk = app.tab == 'ask';
     final history = searching
         ? app.history
             .where((h) => h.title.toLowerCase().contains(q) || historyLabel(h).toLowerCase().contains(q))
             .toList()
         : app.history;
+    final asks = searching
+        ? app.askRecords
+            .where((r) => r.question.toLowerCase().contains(q) || r.answer.toLowerCase().contains(q))
+            .toList()
+        : app.askRecords;
+    final sectionTitle = isAsk ? '对话记录' : '批改记录';
+    final badgeCount = isAsk ? asks.length : history.length;
 
     final panel = Container(
       key: const ValueKey('drawer-panel'),
@@ -153,6 +162,17 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                                 Expanded(
                                   child: TextField(
                                     controller: _searchCtrl,
+                                    readOnly: app.settings.imeEnabled,
+                                    keyboardType: app.settings.imeEnabled
+                                        ? TextInputType.none
+                                        : null,
+                                    showCursor: app.settings.imeEnabled
+                                        ? true
+                                        : null,
+                                    contextMenuBuilder: app.settings.imeEnabled
+                                        ? (context, state) =>
+                                            const SizedBox.shrink()
+                                        : null,
                                     onChanged: (v) => setState(() => _query = v),
                                     onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                                     style: ts(14.5, color: C.text),
@@ -164,7 +184,7 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                                     decoration: InputDecoration(
                                       isCollapsed: true,
                                       border: InputBorder.none,
-                                      hintText: '搜索任务或题目',
+                                      hintText: isAsk ? '搜索对话' : '搜索任务或题目',
                                       hintStyle: ts(14.5, color: C.text3),
                                     ),
                                   ),
@@ -188,10 +208,11 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Container(height: 1, color: C.line),
                       ),
-                      _SecLabel('对话记录', badge: app.history.isEmpty ? null : '${app.history.length}'),
+                      _SecLabel(sectionTitle,
+                          badge: badgeCount == 0 ? null : '$badgeCount'),
                     ],
 
-                    if (searching && history.isEmpty)
+                    if (searching && (isAsk ? asks.isEmpty : history.isEmpty))
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 40),
                         child: Center(
@@ -205,19 +226,51 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                         ),
                       ),
 
-                    for (final h in history)
-                      _NavRow(
-                        leading: _CircleIcon(
-                          icon: h.kind == 'exam' ? LucideIcons.scrollText : LucideIcons.messageCircle,
+                    if (isAsk && asks.isEmpty && !searching)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              Icon(LucideIcons.messageCircle, size: 34, color: C.faint),
+                              const SizedBox(height: 10),
+                              Text('还没有对话记录', style: ts(13.5, color: C.text3)),
+                              const SizedBox(height: 4),
+                              Text('在答疑中提问后会出现在这里',
+                                  style: ts(11.5, color: C.faint)),
+                            ],
+                          ),
                         ),
-                        label: historyLabel(h),
-                        active: app.currentId == h.id && app.correctView != 'idle' && app.tab == 'correct',
-                        onTap: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                          app.openHistoryItem(h);
-                        },
                       ),
+
+                    if (isAsk)
+                      for (final r in asks)
+                        _NavRow(
+                          leading: _CircleIcon(
+                            icon: r.hasImage ? LucideIcons.image : LucideIcons.messageCircle,
+                          ),
+                          label: r.answer.isEmpty ? r.question : '${r.question} — ${r.answer}',
+                          active: app.ask.focusIndex == r.index && app.tab == 'ask',
+                          onTap: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                            app.openAskRecord(r.index);
+                          },
+                        )
+                    else
+                      for (final h in history)
+                        _NavRow(
+                          leading: _CircleIcon(
+                            icon: h.kind == 'exam' ? LucideIcons.scrollText : LucideIcons.messageCircle,
+                          ),
+                          label: historyLabel(h),
+                          active: app.currentId == h.id && app.correctView != 'idle' && app.tab == 'correct',
+                          onTap: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                            app.openHistoryItem(h);
+                          },
+                        ),
                   ],
                 ),
               ),
@@ -650,6 +703,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               MapEntry('Dify', 'dify'),
             ],
             value: s.mode,
+            ripple: true,
             onChanged: (v) {
               if (v != s.mode) {
                 s.mode = v;
@@ -675,18 +729,14 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                       runSpacing: 6,
                       children: app.llmTest.models.take(8).map((id) {
                         final on = s.llmModel == id;
-                        return GestureDetector(
+                        return RippleTap(
                           onTap: () => app.pickModel(id),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: on ? accent.a(0.1) : C.lineSoft,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: on ? accent.a(0.5) : Colors.transparent),
-                            ),
-                            child: Text(id,
-                                style: ts(10.5, w: FontWeight.w600, color: on ? accent.hex : C.soft)),
-                          ),
+                          borderRadius: BorderRadius.circular(6),
+                          color: on ? accent.a(0.1) : C.lineSoft,
+                          side: BorderSide(color: on ? accent.a(0.5) : Colors.transparent),
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          child: Text(id,
+                              style: ts(10.5, w: FontWeight.w600, color: on ? accent.hex : C.soft)),
                         );
                       }).toList(),
                     ),
@@ -710,6 +760,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                     MapEntry('开启', 'on'),
                   ],
                   value: s.llmWebSearch ? 'on' : 'off',
+                  ripple: true,
                   onChanged: (v) {
                     final on = v == 'on';
                     if (on != s.llmWebSearch) {
@@ -733,17 +784,14 @@ class _SettingsSheetState extends State<_SettingsSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                RippleTap(
                   onTap: app.testLlm,
+                  borderRadius: BorderRadius.circular(12),
+                  color: accent.a(0.1),
+                  side: BorderSide(color: accent.a(0.45)),
                   child: Container(
                     height: 42,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: accent.a(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: accent.a(0.45)),
-                    ),
                     child: Text(app.llmTest.loading ? '正在测试…' : '测试连接并拉取模型',
                         style: ts(13.5, w: FontWeight.w600, color: accent.hex)),
                   ),
@@ -765,6 +813,20 @@ class _SettingsSheetState extends State<_SettingsSheet> {
           ),
         ],
         if (s.mode == 'dify') ...[
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: C.fill2,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: C.lineSoft),
+            ),
+            child: Text(
+              'Dify 工作流目前仅接入单题批改：整卷、AI 讲题、每日出题与图片答疑需切换「大模型 API」。',
+              style: ts(11.5, color: C.text2, h: 1.55),
+            ),
+          ),
           _Field('Dify API Base', MInput(controller: _difyBase, hint: 'https://api.dify.ai/v1')),
           _Field('Workflow App Key（单题批改）', MInput(controller: _difyKey, password: true, hint: 'app-xxxxxxxxxxxxxxxx')),
           _Field(
@@ -876,12 +938,11 @@ class _ProductsSheet extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
+                          child: RippleTap(
                             onTap: () => app.openHistoryItem(h),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
+                            borderRadius: BorderRadius.circular(12),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
                                 children: [
                                   Container(
                                     width: 34,
@@ -908,7 +969,7 @@ class _ProductsSheet extends StatelessWidget {
                                         Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, w: FontWeight.w600, color: C.text)),
                                         const SizedBox(height: 3),
                                         Text(
-                                          '${app.fmtTime(h.time)} · ${h.kind == 'single' ? '单题' : '整卷'} · ${fmtScoreShort(num.tryParse('${h.report['score']}') ?? 0)}/${fmtScoreShort(num.tryParse('${h.report['fullScore']}') ?? 0)} 分',
+                                          '${app.fmtTime(h.time)} · ${h.kind == 'single' ? '单题' : '整卷'}${h.originKind == null ? '' : ' · 来源：${h.originKind == 'similar' ? '相似题' : h.originKind == 'weak' ? '薄弱点' : '每日一题'}'} · ${fmtScoreShort(num.tryParse('${h.report['score']}') ?? 0)}/${fmtScoreShort(num.tryParse('${h.report['fullScore']}') ?? 0)} 分',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: ts(11, color: C.text2),
@@ -921,7 +982,6 @@ class _ProductsSheet extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -939,45 +999,38 @@ class _ProductsSheet extends StatelessWidget {
     required String sub,
     required VoidCallback onTap,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            color: C.card,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: C.lineSoft),
+    return RippleTap(
+      onTap: onTap,
+      margin: const EdgeInsets.only(bottom: 8),
+      borderRadius: BorderRadius.circular(18),
+      color: C.card,
+      side: BorderSide(color: C.lineSoft),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+            ),
+            child: Icon(icon, size: 22, color: Colors.white),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-                ),
-                child: Icon(icon, size: 22, color: Colors.white),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: ts(15.5, w: FontWeight.w600, color: C.text)),
-                    const SizedBox(height: 3),
-                    Text(sub, style: ts(12, color: C.text2)),
-                  ],
-                ),
-              ),
-              Icon(LucideIcons.arrowUpRight, size: 18, color: C.text3),
-            ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: ts(15.5, w: FontWeight.w600, color: C.text)),
+                const SizedBox(height: 3),
+                Text(sub, style: ts(12, color: C.text2)),
+              ],
+            ),
           ),
-        ),
+          Icon(LucideIcons.arrowUpRight, size: 18, color: C.text3),
+        ],
       ),
     );
   }
@@ -1049,42 +1102,37 @@ class _ThemeOpt extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = AppScope.of(context).accent;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return RippleTap(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: on ? accent.a(0.12) : C.fill,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: on ? accent.hex : Colors.transparent, width: 1.5),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: C.hairline),
-                    gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-                  ),
-                  child: Center(child: Icon(icon, size: 16, color: on ? accent.hex : C.text3)),
+      borderRadius: BorderRadius.circular(16),
+      color: on ? accent.a(0.12) : C.fill,
+      side: BorderSide(color: on ? accent.hex : Colors.transparent, width: 1.5),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 46,
+                height: 32,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: C.hairline),
+                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
                 ),
-                const Spacer(),
-                if (on)
-                  Icon(LucideIcons.circleCheck, size: 19, color: accent.hex)
-                else
-                  Icon(LucideIcons.circle, size: 19, color: C.faint),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(label, style: ts(14.5, w: FontWeight.w700, color: on ? accent.hex : C.text)),
-          ],
-        ),
+                child: Center(child: Icon(icon, size: 16, color: on ? accent.hex : C.text3)),
+              ),
+              const Spacer(),
+              if (on)
+                Icon(LucideIcons.circleCheck, size: 19, color: accent.hex)
+              else
+                Icon(LucideIcons.circle, size: 19, color: C.faint),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(label, style: ts(14.5, w: FontWeight.w700, color: on ? accent.hex : C.text)),
+        ],
       ),
     );
   }
@@ -1113,10 +1161,17 @@ class _DataSheet extends StatelessWidget {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            '备份不含 API Key；导入时保留本机已填的 Key，不会覆盖。',
+            style: ts(11, color: C.text3, h: 1.5),
+          ),
+        ),
         _SheetBtn(
           icon: LucideIcons.hardDrive,
           title: '导出备份（不含图片）',
-          sub: '',
+          sub: '体积小，适合长期保存',
           onTap: () => app.exportData(includeImages: false),
         ),
         const SizedBox(height: 10),
@@ -1183,35 +1238,30 @@ class _SheetBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return RippleTap(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(
-          color: danger && armed ? const Color(0x1FFF5E57) : C.fill,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: danger && armed ? const Color(0x8CFF5E57) : C.lineSoft),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: danger ? C.redSoft : C.soft),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: ts(14, w: FontWeight.w600, color: danger ? C.redSoft : C.text)),
-                  if (sub.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(sub, style: ts(11.5, color: danger ? C.redSoft : C.text4)),
-                  ],
+      borderRadius: BorderRadius.circular(14),
+      color: danger && armed ? const Color(0x1FFF5E57) : C.card,
+      side: BorderSide(color: danger && armed ? const Color(0x8CFF5E57) : C.lineSoft),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: danger ? C.redSoft : C.soft),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: ts(14, w: FontWeight.w600, color: danger ? C.redSoft : C.text)),
+                if (sub.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(sub, style: ts(11.5, color: danger ? C.redSoft : C.text4)),
                 ],
-              ),
+              ],
             ),
-            Icon(LucideIcons.chevronRight, size: 16, color: C.text3),
-          ],
-        ),
+          ),
+          Icon(LucideIcons.chevronRight, size: 16, color: C.text3),
+        ],
       ),
     );
   }
@@ -1443,35 +1493,135 @@ class LoadingOverlay extends StatelessWidget {
   }
 }
 
-class ToastOverlay extends StatelessWidget {
+/// 自绘 Toast：底部居中、最大宽 480、淡入 + 上滑 260ms。
+/// 不使用 TDesign TMessage——其宽度固定且平板端会横向铺满，无法收束。
+class ToastOverlay extends StatefulWidget {
   final AppState app;
   const ToastOverlay(this.app, {Key? key}) : super(key: key);
 
   @override
+  State<ToastOverlay> createState() => _ToastOverlayState();
+}
+
+class _ToastOverlayState extends State<ToastOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    widget.app.addListener(_onAppChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ToastOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.app != widget.app) {
+      oldWidget.app.removeListener(_onAppChanged);
+      widget.app.addListener(_onAppChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.app.removeListener(_onAppChanged);
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _onAppChanged() {
+    final t = widget.app.toast;
+    if (t.show) {
+      if (_ctrl.isDismissed || _ctrl.isCompleted) _ctrl.forward(from: 0);
+    } else if (_ctrl.status == AnimationStatus.completed ||
+        _ctrl.status == AnimationStatus.forward) {
+      _ctrl.reverse();
+    }
+  }
+
+  IconData _iconFor(String theme) => switch (theme) {
+        'success' => LucideIcons.circleCheck,
+        'warning' => LucideIcons.circleAlert,
+        'error' => LucideIcons.circleX,
+        _ => LucideIcons.info,
+      };
+
+  Color _colorFor(String theme, Color accent) => switch (theme) {
+        'success' => accent,
+        'warning' => C.amber,
+        'error' => C.red,
+        _ => accent,
+      };
+
+  @override
   Widget build(BuildContext context) {
-    final accent = app.accent;
-    final t = app.toast;
-    final color = t.theme == 'warning'
-        ? (C.dark ? C.amberSoft : const Color(0xFFFFC266))
-        : (t.theme == 'success' ? (C.dark ? accent.soft : const Color(0xFF4CE5B8)) : Colors.white);
+    final t = widget.app.toast;
+    if (!t.show && _ctrl.isDismissed) return const SizedBox.shrink();
+    final accent = widget.app.accent;
+    final wide = AppLayout.of(context).isWide;
+    final bottom = wide ? 104.0 : 150.0;
+    final color = _colorFor(t.theme, accent.hex);
+
     return Positioned(
-      left: 24,
-      right: 24,
-      bottom: AppLayout.of(context).isWide ? 104 : 150,
+      left: 0,
+      right: 0,
+      bottom: bottom,
       child: IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: t.show ? 1 : 0,
-          duration: const Duration(milliseconds: 220),
-          child: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: C.toastBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: C.hairline),
-                boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 26, offset: Offset(0, 10))],
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, child) {
+            return Opacity(
+              opacity: _ctrl.value,
+              child: Transform.translate(
+                offset: Offset(0, 18 * (1 - _ctrl.value)),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: child,
+                  ),
+                ),
               ),
-              child: Text(t.text, textAlign: TextAlign.center, style: ts(12.5, color: color, h: 1.5)),
+            );
+          },
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: C.elev,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: C.lineSoft),
+                boxShadow: const [
+                  BoxShadow(
+                      color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 8)),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: color.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(_iconFor(t.theme), size: 18, color: color),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      t.text,
+                      style: ts(13, w: FontWeight.w600, color: C.strong, h: 1.45),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

@@ -390,4 +390,42 @@ void main() {
     expect(log.ms, greaterThanOrEqualTo(0));
   });
 
+  test('chat 规范化：丢弃开头 assistant、合并连续 assistant', () async {
+    Map? captured;
+    final server = await _serve((req) async {
+      captured = jsonDecode(await utf8.decoder.bind(req).join());
+      req.response.headers.set('content-type', 'text/event-stream; charset=utf-8');
+      req.response.write('data: ${jsonEncode({'choices': [{'delta': {'content': 'OK'}}]})}\n\n');
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    await Llm.chat(
+      _settings(server.port),
+      [
+        {'role': 'system', 'content': 'sys'},
+        {'role': 'assistant', 'content': '欢迎语'}, // 应丢弃
+        {'role': 'user', 'content': '第一问'},
+        {'role': 'assistant', 'content': '答1'},
+        {'role': 'assistant', 'content': '答2'}, // 应合并到答1
+        {'role': 'user', 'content': '第二问'},
+      ],
+    );
+
+    final msgs = (captured!['messages'] as List).cast<Map>();
+    expect(msgs.first['role'], 'system');
+    expect(msgs[1]['role'], 'user');
+    expect(msgs[1]['content'], '第一问');
+    expect(msgs[2]['role'], 'assistant');
+    expect(msgs[2]['content'], contains('答1'));
+    expect(msgs[2]['content'], contains('答2'));
+    // 无连续 assistant、无开头 assistant
+    for (var i = 1; i < msgs.length; i++) {
+      if (msgs[i]['role'] == 'assistant') {
+        expect(msgs[i - 1]['role'], 'user');
+      }
+    }
+  });
+
 }
