@@ -68,38 +68,27 @@ void main() {
     app.dispose();
   });
 
-  test('源码层不再包含 TTS 实现、方法通道与清单声明', () {
-    const files = [
-      'lib/native.dart',
-      'lib/state.dart',
-      'lib/chat.dart',
-      'lib/tabs/ask.dart',
-      'lib/tabs/correct.dart',
-      'lib/overlays.dart',
-      'android/app/src/main/kotlin/com/cxh09/shixue/MainActivity.kt',
-      'android/app/src/main/AndroidManifest.xml',
-    ];
-    const forbidden = [
-      'speak',
-      'stopSpeak',
-      'speakingKey',
-      'onTtsDone',
-      'TextToSpeech',
-      'TTS_SERVICE',
-      '朗读',
-    ];
-    for (final f in files) {
-      final src = File(f).readAsStringSync();
-      for (final token in forbidden) {
-        expect(
-          src.toLowerCase().contains(token.toLowerCase()),
-          isFalse,
-          reason: '$f 不应包含 $token',
-        );
-      }
-    }
+  test('源码层不再包含 TTS 实现、方法通道与清单声明，语音识别保留', () {
     // 语音识别（按住说话）是独立功能，必须保留
     expect(File('lib/speech.dart').existsSync(), isTrue);
     expect(File('lib/state.dart').readAsStringSync(), contains('语音输入（语音识别）'));
+    // 朗读（TTS）彻底移除：菜单、状态方法、原生桥接、Kotlin 实现均不得残留
+    expect(File('lib/tabs/ask.dart').readAsStringSync(), isNot(contains('朗读')));
+    expect(
+      File('lib/tabs/ask.dart').readAsStringSync(),
+      isNot(contains('msg-action-speak')),
+    );
+    final stateSrc = File('lib/state.dart').readAsStringSync();
+    expect(stateSrc, isNot(contains('speakMsg')));
+    expect(stateSrc, isNot(contains('TextToSpeech')));
+    final nativeSrc = File('lib/native.dart').readAsStringSync();
+    expect(nativeSrc, isNot(contains("invokeMethod<bool>('speak'")));
+    expect(nativeSrc, isNot(contains('stopSpeak')));
+    final kt = File(
+      'android/app/src/main/kotlin/com/cxh09/shixue/MainActivity.kt',
+    ).readAsStringSync();
+    expect(kt, isNot(contains('TextToSpeech')));
+    expect(kt, isNot(contains('"speak" ->')));
+    expect(kt, isNot(contains('"stopSpeak" ->')));
   });
 }

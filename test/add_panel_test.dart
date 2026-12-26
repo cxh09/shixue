@@ -47,18 +47,29 @@ void main() {
     expect(find.byType(AddGridPanel), findsOneWidget);
     expect(find.text('相册'), findsOneWidget);
     expect(find.text('拍摄'), findsOneWidget);
-    // 面板在输入栏正下方、底部 Tab 栏之上
+    // 内联加号面板不显示底部弹层的标题区
+    expect(find.text('添加图片'), findsNothing);
+    // 面板在输入栏正下方，展开时底部 4 个 Tab 收起，面板贴到屏幕底部
     final panel = tester.getRect(find.byType(AddGridPanel));
     expect(panel.left, closeTo(0, 0.5));
     expect(panel.width, closeTo(390, 1));
     expect(panel.bottom, lessThanOrEqualTo(844.0));
     expect(panel.top, greaterThan(500));
+    expect(
+      find.byKey(const ValueKey('root-bottom-bar')).hitTestable(),
+      findsNothing,
+    );
 
     // 再点一次加号收起
     await tester.tap(addBtn);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(AddGridPanel), findsNothing);
+    // 面板收起后底部 Tab 栏恢复
+    expect(
+      find.byKey(const ValueKey('root-bottom-bar')).hitTestable(),
+      findsOneWidget,
+    );
 
     await tester.pump(const Duration(seconds: 5));
     app.dispose();
@@ -107,6 +118,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(AddGridPanel), findsOneWidget);
+    expect(find.text('添加图片'), findsOneWidget);
+    expect(find.text('选择拍摄或从相册上传'), findsOneWidget);
     expect(find.text('相册'), findsOneWidget);
     expect(find.text('拍摄'), findsOneWidget);
 

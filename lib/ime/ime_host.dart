@@ -24,13 +24,12 @@ class ImeHost extends StatefulWidget {
   State<ImeHost> createState() => _ImeHostState();
 }
 
-class _ImeHostState extends State<ImeHost>
-    with SingleTickerProviderStateMixin {
+class _ImeHostState extends State<ImeHost> with SingleTickerProviderStateMixin {
   late final AnimationController _anim;
-  late final CurvedAnimation _curve;
-  late final Animation<Offset> _slide;
   bool _mountedKeyboard = false;
   Offset? _floatPos;
+  double _startFactor = 0;
+  double _targetFactor = 0;
 
   AppState get app => widget.app;
 
@@ -40,45 +39,57 @@ class _ImeHostState extends State<ImeHost>
     _anim = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 200),
+      value: 1,
     );
-    _curve = CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic);
-    _slide = Tween<Offset>(
-      begin: const Offset(0, 0.08),
-      end: Offset.zero,
-    ).animate(_curve);
     final ime = app.ime;
     ime.enabled = app.settings.imeEnabled;
     ime.layout = app.settings.imeLayout;
     ime.attach();
     if (ime.visible) {
       _mountedKeyboard = true;
-      _anim.value = 1.0;
+      _startFactor = 1;
+      _targetFactor = 1;
+    } else {
+      _startFactor = 0;
+      _targetFactor = 0;
+      _anim.value = 0;
     }
     ime.addListener(_onImeChanged);
   }
 
+  double _factor() {
+    final t = Curves.easeOutCubic.transform(_anim.value);
+    return (_startFactor + (_targetFactor - _startFactor) * t)
+        .clamp(0.0, 1.0)
+        .toDouble();
+  }
+
   void _onImeChanged() {
     final visible = app.ime.visible;
-    if (visible) {
-      if (!_mountedKeyboard) _mountedKeyboard = true;
-      _anim.forward();
-      if (mounted) setState(() {});
-    } else if (_mountedKeyboard) {
-      _anim.reverse().whenComplete(() {
-        if (!mounted) return;
-        if (!app.ime.visible) setState(() => _mountedKeyboard = false);
+    final target = visible ? 1.0 : 0.0;
+    if (visible) _mountedKeyboard = true;
+    if (target != _targetFactor) {
+      _startFactor = _factor();
+      _targetFactor = target;
+      final ms = (200 * (target - _startFactor).abs())
+          .round()
+          .clamp(60, 200)
+          .toInt();
+      _anim.duration = Duration(milliseconds: ms);
+      // 与底部 Tab 栏同样从 0 正向跑 easeOutCubic（剩余时长按距离比例折算），
+      // 即使展开途中立刻收起，键盘高度与底栏收起比例也同相线性过渡，不跳变不过冲。
+      _anim.forward(from: 0).whenComplete(() {
+        if (!mounted || _targetFactor != 0 || app.ime.visible) return;
+        setState(() => _mountedKeyboard = false);
       });
-      if (mounted) setState(() {});
-    } else if (mounted) {
-      setState(() {});
     }
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     app.ime.removeListener(_onImeChanged);
     app.ime.detach();
-    _curve.dispose();
     _anim.dispose();
     super.dispose();
   }
@@ -102,58 +113,66 @@ class _ImeHostState extends State<ImeHost>
 
   @override
   Widget build(BuildContext context) {
-    final ime = app.ime;
     final size = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
     final tablet = size.shortestSide >= kTabletMinShortestSide;
-    final show = _mountedKeyboard && (ime.visible || _anim.value > 0);
-
-    if (!tablet) {
-      return Column(
-        children: [
-          Expanded(child: widget.child),
-          if (show)
-            SizeTransition(
-              sizeFactor: _curve,
-              alignment: Alignment.topCenter,
-              child: FadeTransition(
-                opacity: _curve,
-                child: TextFieldTapRegion(
-                  child: ExcludeFocus(child: ImeKeyboard(app: app)),
-                ),
-              ),
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, _) {
+        final factor = _factor();
+        final show = _mountedKeyboard && factor > 0;
+        final keyboard = TextFieldTapRegion(
+          child: ExcludeFocus(
+            child: ImeKeyboard(
+              app: app,
+              floating: tablet,
+              onDrag: tablet
+                  ? (delta) => _dragBy(
+                      delta,
+                      size,
+                      math.min(_kFloatWinMaxW, size.width - 48),
+                      pad,
+                    )
+                  : null,
             ),
-        ],
-      );
-    }
-
-    final winW = math.min(_kFloatWinMaxW, size.width - 48);
-    final pos = _currentFloatPos(size, winW, pad);
-    return Stack(
-      children: [
-        widget.child,
-        if (show)
-          Positioned(
-            left: pos.dx,
-            top: pos.dy,
-            width: winW,
-            child: FadeTransition(
-              opacity: _curve,
-              child: SlideTransition(
-                position: _slide,
-                child: TextFieldTapRegion(
-                  child: ExcludeFocus(
-                    child: ImeKeyboard(
-                      app: app,
-                      floating: true,
-                      onDrag: (delta) => _dragBy(delta, size, winW, pad),
-                    ),
+          ),
+        );
+        if (!tablet) {
+          return Column(
+            children: [
+              Expanded(child: widget.child),
+              if (show)
+                ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: factor,
+                    child: Opacity(opacity: factor, child: keyboard),
+                  ),
+                ),
+            ],
+          );
+        }
+        final winW = math.min(_kFloatWinMaxW, size.width - 48);
+        final pos = _currentFloatPos(size, winW, pad);
+        return Stack(
+          children: [
+            widget.child,
+            if (show)
+              Positioned(
+                left: pos.dx,
+                top: pos.dy,
+                width: winW,
+                child: Opacity(
+                  opacity: factor,
+                  child: FractionalTranslation(
+                    translation: Offset(0, 0.08 * (1 - factor)),
+                    child: keyboard,
                   ),
                 ),
               ),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

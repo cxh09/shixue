@@ -1,9 +1,11 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'overlays.dart';
 import 'responsive.dart';
 import 'state.dart';
+import 'tabs/apps.dart';
 import 'tabs/ask.dart';
 import 'tabs/correct.dart';
 import 'tabs/daily.dart';
@@ -16,8 +18,8 @@ import 'voice_overlay.dart';
 import 'widgets.dart';
 
 /// 应用外壳：底部四个 Tab 作为根路由，批改子页面（输入 / 报告 / 讲题）
-/// 是 Navigator 里真实的路由，转场使用新版 Flutter 内置的
-/// Fade Forwards 过渡（见 transitions.dart），不再使用旧版 Zoom 缩放。
+/// 与设置类页面是 Navigator 里真实的路由，统一使用视差侧滑返回转场
+/// （左边缘右滑当前页 1:1 跟手、底层旧页 0.3× 视差从暗变亮，见 transitions.dart）。
 /// 底部 4 个 Tab 之间的切换动画仍由 RootTabs 自己控制，保持原样。
 class Shell extends StatefulWidget {
   const Shell({Key? key}) : super(key: key);
@@ -41,6 +43,9 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   /// 当前手势的「前进方向」：+1 表示向右滑拉出（常规）；-1 表示对话区向左滑拉出
   double _dragDir = 1;
 
+  AppState? _app;
+  String _routeSig = '';
+
   @override
   void initState() {
     super.initState();
@@ -51,17 +56,54 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
+    if (!identical(app, _app)) {
+      _app?.removeListener(_onApp);
+      _app = app;
+      app.addListener(_onApp);
+    }
+    _syncDrawer(app);
+    _routeSig = _routeSigOf(app);
+  }
+
+  @override
+  void dispose() {
+    _app?.removeListener(_onApp);
+    _app = null;
+    _drawerAnim.dispose();
+    super.dispose();
+  }
+
+  /// 只有路由/主题等结构性状态变化时才重建外壳与 Navigator；
+  /// 流式输出等高频通知不再触发整棵树（及四个 Tab）反复重建。
+  void _onApp() {
+    if (!mounted) return;
+    final app = _app;
+    if (app == null) return;
+    _syncDrawer(app);
+    final sig = _routeSigOf(app);
+    if (sig != _routeSig) {
+      _routeSig = sig;
+      setState(() {});
+    }
+  }
+
+  void _syncDrawer(AppState app) {
     if (app.drawerOpen != _drawerTarget) {
       _drawerTarget = app.drawerOpen;
       if (!_dragging) _animateDrawer(_drawerTarget);
     }
   }
 
-  @override
-  void dispose() {
-    _drawerAnim.dispose();
-    super.dispose();
+  String _routeSigOf(AppState app) {
+    final nav = app.navStack
+        .map((s) => '${s.tab}/${s.mode}/${s.view}')
+        .join(',');
+    final reports = '${app.single.report != null}/${app.exam.report != null}';
+    return '${app.tab}|$nav|${app.correctView}|${app.correctMode}|$reports|'
+        '${app.sheet}|${app.sheetBack.join(',')}|'
+        '${app.single.loading}/${app.exam.loading}|'
+        '${app.devMode}/${app.devFps}|${app.accent.hex.value}|${C.dark}';
   }
 
   /// 补间到目标状态：按时长与对应曲线走完剩余进度（从中间态接力也不跳变）
@@ -87,10 +129,11 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   void _onDrawerDragStart(DragStartDetails d) => _startDrawerDrag(d);
 
   /// 对话文本区域（答疑、AI 讲题的消息列表）：任意位置、左滑或右滑都能拉出侧边栏
-  void _onTextDragStart(DragStartDetails d) => _startDrawerDrag(d, fromText: true);
+  void _onTextDragStart(DragStartDetails d) =>
+      _startDrawerDrag(d, fromText: true);
 
   void _startDrawerDrag(DragStartDetails d, {bool fromText = false}) {
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
     final w = MediaQuery.of(context).size.width;
     final open = app.drawerOpen || _drawerAnim.value > 0;
     // 二级页面（批改子页面、设置类页面）不允许侧滑拉出侧边栏
@@ -136,7 +179,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         _dragDir = 1;
         return;
       }
-      _beginDrawerDrag(AppScope.of(context), dir: 1);
+      _beginDrawerDrag(AppScope.read(context), dir: 1);
     }
     if (!_dragging) return;
     final panelW = drawerPanelWidth(MediaQuery.of(context).size.width);
@@ -150,7 +193,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       final rawVel = d.primaryVelocity ?? 0;
       // 极快的单次滑动可能还没来得及回调 update：仅「从左到右」快速滑动直接拉出
       if (rawVel > 480) {
-        final app = AppScope.of(context);
+        final app = AppScope.read(context);
         _beginDrawerDrag(app, dir: 1);
         _dragging = false;
         _drawerTarget = true;
@@ -161,7 +204,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     }
     if (!_dragging) return;
     _dragging = false;
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
     final v = _drawerAnim.value;
     // 沿启动方向为正：对话区向左滑时，手指向左的速度为正
     final vel = (d.primaryVelocity ?? 0) * _dragDir;
@@ -193,7 +236,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _dragDir = 1;
     final open = _drawerAnim.value >= 0.35;
     _drawerTarget = open;
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
     if (app.drawerOpen != open) {
       app.drawerOpen = open;
       app.touch();
@@ -208,10 +251,12 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   List<Page<void>> _buildPages(AppState app) {
     final pages = <Page<void>>[];
     final baseTab = app.navStack.isNotEmpty ? app.navStack.first.tab : app.tab;
-    pages.add(FadeForwardsPage<void>(
-      key: const ValueKey('root'),
-      child: RootTabs(app, baseTab),
-    ));
+    pages.add(
+      ParallaxBackPage<void>(
+        key: const ValueKey('root'),
+        child: RootTabs(app, baseTab),
+      ),
+    );
 
     for (var i = 1; i < app.navStack.length; i++) {
       final s = app.navStack[i];
@@ -220,33 +265,43 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     }
 
     if (app.tab == 'correct' && app.correctView != 'idle') {
-      final hasData = app.correctView != 'report' ||
+      final hasData =
+          app.correctView != 'report' ||
           (app.correctMode == 'single'
               ? app.single.report != null
               : app.exam.report != null);
       if (hasData) {
-        pages
-            .add(_subPage(app, pages.length, app.correctMode, app.correctView));
+        pages.add(
+          _subPage(app, pages.length, app.correctMode, app.correctView),
+        );
       }
     }
 
     // 设置类页面：每个都有自己的路由页（含返回栈，如 对话选项 → 模型接入）
     final chain = <String>[
       ...app.sheetBack,
-      if (app.sheet.isNotEmpty) app.sheet
+      if (app.sheet.isNotEmpty) app.sheet,
     ];
     for (var i = 0; i < chain.length; i++) {
-      pages.add(FadeForwardsPage<void>(
-        key: ValueKey('sheet-$i-${chain[i]}'),
-        child: SheetPage(app, chain[i]),
-      ));
+      pages.add(
+        ParallaxBackPage<void>(
+          key: ValueKey('sheet-$i-${chain[i]}'),
+          swipeBackBlocked: _swipeBackBlocked(app),
+          child: SheetPage(app, chain[i]),
+        ),
+      );
     }
     return pages;
   }
 
+  bool Function() _swipeBackBlocked(AppState app) {
+    return () => openSheetCount > 0 || app.drawerOpen || app.voice.active;
+  }
+
   Page<void> _subPage(AppState app, int index, String mode, String view) {
-    return FadeForwardsPage<void>(
+    return ParallaxBackPage<void>(
       key: ValueKey('sub-$index-$view'),
+      swipeBackBlocked: _swipeBackBlocked(app),
       child: Material(
         color: C.bg,
         child: SafeArea(
@@ -264,7 +319,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = _app ?? AppScope.read(context);
     final pages = _buildPages(app);
     // 二级页面：批改子页面、设置类页面等叠加在根页面之上的路由
     final secondary = pages.length > 1;
@@ -278,6 +333,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
         // 底部选择面板打开时，系统返回键优先关闭最上层面板，
         // 而不是穿透到面板后面的页面（面板路由在内层 Navigator，收不到系统返回键）
         if (openSheetCount > 0) {
+          if (closeTopOpenModal()) return false;
           _navKey.currentState?.maybePop();
           return false;
         }
@@ -285,51 +341,60 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       },
       child: Scaffold(
         backgroundColor: C.bg,
-        body: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: secondary ? null : _onDrawerDragStart,
-          onHorizontalDragUpdate: secondary ? null : _onDrawerDragUpdate,
-          onHorizontalDragEnd: secondary ? null : _onDrawerDragEnd,
-          onHorizontalDragCancel: secondary ? null : _onDrawerDragCancel,
-          child: Stack(
-            children: [
-              AnimatedBuilder(
-                animation: _drawerAnim,
-                builder: (context, child) {
-                  final w = MediaQuery.of(context).size.width;
-                  final v = _drawerAnim.value.clamp(0.0, 1.0);
-                  // 所有屏幕统一：主页面与抽屉面板同速右移，抽屉像从屏幕左侧整体抽出，
-                  // 面板右缘始终贴着页面左缘（手机与平板横屏一致，不再做浮层覆盖）。
-                  final dx = drawerPanelWidth(w) * kDrawerPageShiftRatio * v;
-                  return Transform.translate(
-                    offset: Offset(dx, 0),
-                    child: child,
-                  );
-                },
-                child: DrawerDragScope(
-                  enabled: !secondary,
-                  onStart: _onTextDragStart,
-                  onUpdate: _onDrawerDragUpdate,
-                  onEnd: _onDrawerDragEnd,
-                  onCancel: _onDrawerDragCancel,
-                  child: Navigator(
-                    key: _navKey,
-                    pages: pages,
-                    onPopPage: (route, result) {
-                      if (!route.didPop(result)) return false;
-                      app.goBack();
-                      return true;
-                    },
-                  ),
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragStart: secondary ? null : _onDrawerDragStart,
+                onHorizontalDragUpdate: secondary ? null : _onDrawerDragUpdate,
+                onHorizontalDragEnd: secondary ? null : _onDrawerDragEnd,
+                onHorizontalDragCancel: secondary ? null : _onDrawerDragCancel,
+                child: Stack(
+                  children: [
+                    AnimatedBuilder(
+                      animation: _drawerAnim,
+                      builder: (context, child) {
+                        final w = MediaQuery.of(context).size.width;
+                        final v = _drawerAnim.value.clamp(0.0, 1.0);
+                        // 所有屏幕统一：主页面与抽屉面板同速右移，抽屉像从屏幕左侧整体抽出，
+                        // 面板右缘始终贴着页面左缘（手机与平板横屏一致，不再做浮层覆盖）。
+                        final dx =
+                            drawerPanelWidth(w) * kDrawerPageShiftRatio * v;
+                        return Transform.translate(
+                          offset: Offset(dx, 0),
+                          child: child,
+                        );
+                      },
+                      child: DrawerDragScope(
+                        enabled: !secondary,
+                        onStart: _onTextDragStart,
+                        onUpdate: _onDrawerDragUpdate,
+                        onEnd: _onDrawerDragEnd,
+                        onCancel: _onDrawerDragCancel,
+                        child: Navigator(
+                          key: _navKey,
+                          pages: pages,
+                          onPopPage: (route, result) {
+                            if (!route.didPop(result)) return false;
+                            app.goBack();
+                            return true;
+                          },
+                        ),
+                      ),
+                    ),
+                    DrawerOverlay(app, _drawerAnim),
+                    if (app.single.loading || app.exam.loading)
+                      LoadingOverlay(app),
+                    VoiceOverlay(app),
+                    ToastOverlay(app),
+                  ],
                 ),
               ),
-              DrawerOverlay(app, _drawerAnim),
-              if (app.single.loading || app.exam.loading) LoadingOverlay(app),
-              VoiceOverlay(app),
-              if (app.devMode && app.devFps) const DevFpsOverlay(),
-              ToastOverlay(app),
-            ],
-          ),
+            ),
+            // 性能浮窗放在侧滑手势层之外，拖动浮窗时不会误触发侧边栏
+            if (app.devMode && app.devFps) const DevFpsOverlay(),
+          ],
         ),
       ),
     );
@@ -347,17 +412,20 @@ class RootTabs extends StatefulWidget {
 }
 
 class _RootTabsState extends State<RootTabs>
-    with TickerProviderStateMixin {
-  // 顺序与下方 tabWidgets 一一对应：答疑 / 每日 / 批改 / 我的
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  // 顺序与下方 tabWidgets 一一对应：答疑 / 每日 / 应用 / 我的
+  // 「应用」仍复用 correct 作为 key，批改输入/报告/讲题是其子页面
   static const _tabs = ['ask', 'home', 'correct', 'mine'];
 
   late final AnimationController _ctrl;
 
-  /// 底部 Tab 栏收起动画：输入时（内置 IME 或系统键盘弹出）平滑收回，
-  /// 与键盘展开动画同步（200ms / easeOutCubic）。
+  /// 底部 Tab 栏收起动画（内置 IME 或答疑加号面板展开时平滑收回，
+  /// 200ms / easeOutCubic，与对应高度展开曲线严格同相，位置之和单调不过冲）。
+  /// 系统软键盘不走这条计时器，改由实时键盘 inset 比例直接驱动。
+  /// 底栏收起段进度（每段恒由 0 forward 到 1，与 AnimatedSize 内部机制一致）。
   late final AnimationController _barCtrl;
-  late final CurvedAnimation _barCurve;
-  bool _barHidden = false;
+  double _barStartFactor = 1;
+  double _barTargetFactor = 1;
 
   int _current = 0;
   int _previous = 0;
@@ -366,11 +434,18 @@ class _RootTabsState extends State<RootTabs>
   void initState() {
     super.initState();
     _ctrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 300), value: 1);
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1,
+    );
     _barCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 200), value: 1);
-    _barCurve = CurvedAnimation(parent: _barCtrl, curve: Curves.easeOutCubic);
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+      value: 1,
+    );
     widget.app.ime.addListener(_onKeyboardChanged);
+    widget.app.askPanelOpen.addListener(_onAskPanelChanged);
+    WidgetsBinding.instance.addObserver(this);
     _current = _indexOf(widget.tab);
     _previous = _current;
   }
@@ -378,35 +453,65 @@ class _RootTabsState extends State<RootTabs>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 系统键盘的 viewInsets 变化会走到这里；内置 IME 走 ime 监听器
-    _syncBar(_keyboardVisible);
+    // 首次构建 / 路由重建时同步一次底部栏状态
+    _syncBar(_hideBottomBar);
+  }
+
+  @override
+  void didChangeMetrics() {
+    // 系统键盘弹出/收起会改变 viewInsets，但 Scaffold 会从 body 的 MediaQuery 中
+    // 扣掉这部分高度，必须监听原生 metrics 变化才能感知真实的键盘状态
+    if (mounted) {
+      _syncBar(_hideBottomBar);
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
     widget.app.ime.removeListener(_onKeyboardChanged);
-    _barCurve.dispose();
+    widget.app.askPanelOpen.removeListener(_onAskPanelChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _barCtrl.dispose();
     _ctrl.dispose();
     super.dispose();
   }
 
-  /// 内置 IME 聚焦，或系统软键盘顶起 viewInsets，均视为「正在输入」
-  bool get _keyboardVisible =>
-      widget.app.ime.visible || MediaQuery.viewInsetsOf(context).bottom > 0;
-
   void _onKeyboardChanged() {
-    if (mounted) _syncBar(_keyboardVisible);
+    if (mounted) _syncBar(_hideBottomBar);
+  }
+
+  /// 答疑页点击加号展开图片面板时，同样收起底部 4 个 Tab，
+  /// 让面板直接贴到屏幕底部；点「×」/选图/收起后平滑恢复。
+  void _onAskPanelChanged() {
+    if (mounted) _syncBar(_hideBottomBar);
+  }
+
+  bool get _hideBottomBar =>
+      widget.app.ime.visible ||
+      (widget.tab == 'ask' && widget.app.askPanelOpen.value);
+
+  double _timerFactor() {
+    final t = Curves.easeOutCubic.transform(_barCtrl.value);
+    return (_barStartFactor + (_barTargetFactor - _barStartFactor) * t)
+        .clamp(0.0, 1.0)
+        .toDouble();
   }
 
   void _syncBar(bool hide) {
-    if (hide == _barHidden) return;
-    _barHidden = hide;
-    if (hide) {
-      _barCtrl.reverse();
-    } else {
-      _barCtrl.forward();
-    }
+    final target = hide ? 0.0 : 1.0;
+    if (target == _barTargetFactor) return;
+    // 先取当前视觉位置作为新起点，再从 0 正向跑 easeOutCubic 到目标比例，
+    // 与 AnimatedSize 的 SizeTween(begin: 当前高, end: 目标高) + f(t) 完全同相，
+    // 展开/收起输入框位置恒为两端的线性插值，严格单调不过冲。
+    _barStartFactor = _timerFactor();
+    _barTargetFactor = target;
+    final ms = (200 * (target - _barStartFactor).abs())
+        .round()
+        .clamp(60, 200)
+        .toInt();
+    _barCtrl.duration = Duration(milliseconds: ms);
+    _barCtrl.forward(from: 0);
   }
 
   int _indexOf(String t) {
@@ -423,6 +528,7 @@ class _RootTabsState extends State<RootTabs>
       _current = next;
       _ctrl.forward(from: 0);
     }
+    _syncBar(_hideBottomBar);
   }
 
   @override
@@ -431,7 +537,7 @@ class _RootTabsState extends State<RootTabs>
     final tabWidgets = <Widget>[
       AskTab(app),
       DailyTab(app),
-      CorrectTab(app),
+      const AppsTab(),
       MineTab(app),
     ];
     final content = AnimatedBuilder(
@@ -449,8 +555,14 @@ class _RootTabsState extends State<RootTabs>
           fit: StackFit.expand,
           children: [
             for (var i = 0; i < 4; i++)
-              _layer(i, animating, outOpacity, inOpacity, inScale,
-                  tabWidgets[i]),
+              _layer(
+                i,
+                animating,
+                outOpacity,
+                inOpacity,
+                inScale,
+                tabWidgets[i],
+              ),
           ],
         );
       },
@@ -477,14 +589,40 @@ class _RootTabsState extends State<RootTabs>
         child: Column(
           children: [
             Expanded(child: content),
-            // 输入时收起底部 Tab 栏，键盘收回后平滑展开
-            SizeTransition(
-              sizeFactor: _barCurve,
-              alignment: Alignment.bottomCenter,
-              child: FadeTransition(
-                opacity: _barCurve,
-                child: _TabBar(app, widget.tab),
-              ),
+            // 输入时收起底部 Tab 栏，键盘收回后恢复（全程严格单调，不越过边界再回弹）：
+            // - 系统键盘：底栏可见高度 = max(0, 底栏高 - 键盘高)，topCenter 锚定底栏原位顶边。
+            //   键盘先把底栏原位盖掉（输入框保持不动），键盘顶到达底栏上沿后输入框 1:1 贴键盘顶上升；
+            //   输入框离屏底距离恒为 max(H_bar, k)，纯状态驱动、无独立计时器滞后。
+            // - 内置 IME / 加号面板：底栏剩余比例 1 - easeOutCubic(v) 与展开高度比例
+            //   f(v)（AnimatedSize 与 ImeHost 同为 200ms easeOutCubic）严格互补，线性交接。
+            AnimatedBuilder(
+              animation: _barCtrl,
+              builder: (context, _) {
+                final bottomPad = MediaQuery.of(context).padding.bottom;
+                final barFullH = 64.0 + bottomPad;
+                final view = View.maybeOf(context);
+                final sysK = view != null
+                    ? view.viewInsets.bottom / view.devicePixelRatio
+                    : 0.0;
+                final timerFactor = _timerFactor();
+                final sysFactor = sysK > 0
+                    ? (1.0 - sysK / barFullH).clamp(0.0, 1.0).toDouble()
+                    : 1.0;
+                final factor = math
+                    .min(timerFactor, sysFactor)
+                    .clamp(0.0, 1.0)
+                    .toDouble();
+                return ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: factor,
+                    child: Opacity(
+                      opacity: factor > 0 ? 1.0 : 0.0,
+                      child: _TabBar(app, widget.tab),
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -492,8 +630,14 @@ class _RootTabsState extends State<RootTabs>
     );
   }
 
-  Widget _layer(int i, bool animating, double outOpacity, double inOpacity,
-      double inScale, Widget child) {
+  Widget _layer(
+    int i,
+    bool animating,
+    double outOpacity,
+    double inOpacity,
+    double inScale,
+    Widget child,
+  ) {
     double opacity;
     double scale = 1;
     bool interactive;
@@ -512,6 +656,7 @@ class _RootTabsState extends State<RootTabs>
       opacity = 0.0;
       interactive = false;
     }
+    final active = interactive || (animating && i == _previous);
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0).toDouble(),
       child: Transform.scale(
@@ -521,8 +666,8 @@ class _RootTabsState extends State<RootTabs>
           child: ExcludeSemantics(
             excluding: !interactive,
             child: TickerMode(
-              enabled: interactive || (animating && i == _previous),
-              child: child,
+              enabled: active,
+              child: ActiveScope(active: active, child: child),
             ),
           ),
         ),
@@ -547,9 +692,9 @@ class _NavRail extends StatelessWidget {
       child: Column(
         children: [
           const SizedBox(height: 12),
-          _item(LucideIcons.compass, '答疑', 'ask', accent),
+          _item(LucideIcons.messageCircle, '答疑', 'ask', accent),
           _item(LucideIcons.alarmClock, '每日', 'home', accent),
-          _item(LucideIcons.messageCircle, '批改', 'correct', accent),
+          _item(LucideIcons.layoutGrid, '应用', 'correct', accent),
           _item(LucideIcons.user, '我的', 'mine', accent),
         ],
       ),
@@ -582,9 +727,11 @@ class _NavRail extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   label,
-                  style: ts(11,
-                      w: on ? FontWeight.w700 : FontWeight.w500,
-                      color: on ? C.strong : C.text3),
+                  style: ts(
+                    11,
+                    w: on ? FontWeight.w700 : FontWeight.w500,
+                    color: on ? C.strong : C.text3,
+                  ),
                 ),
               ],
             ),
@@ -614,9 +761,9 @@ class _TabBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _tab(LucideIcons.compass, '答疑', 'ask', accent),
+          _tab(LucideIcons.messageCircle, '答疑', 'ask', accent),
           _tab(LucideIcons.alarmClock, '每日', 'home', accent),
-          _tab(LucideIcons.messageCircle, '批改', 'correct', accent),
+          _tab(LucideIcons.layoutGrid, '应用', 'correct', accent),
           _tab(LucideIcons.user, '我的', 'mine', accent),
         ],
       ),

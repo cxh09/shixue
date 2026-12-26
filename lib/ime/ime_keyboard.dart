@@ -114,12 +114,10 @@ class ImeKeyboard extends StatelessWidget {
   /* ---------------- 候选栏 ---------------- */
 
   Widget _bar(ImeController ime, Accent accent) {
-    // 第一行：打出来的内容（拼音串 / 模式名）；第二行：候选词。
+    // 第一行：当前输入模式（正在拼写的拼音显示在输入框内）；第二行：候选词。
     final String topText;
     if (ime.mode == 'zh') {
-      topText = ime.composing.isNotEmpty
-          ? ime.composing
-          : (ime.layout == 't9' ? '九键拼音' : '全键盘拼音');
+      topText = ime.layout == 't9' ? '九键拼音' : '全键盘拼音';
     } else if (ime.mode == 'en') {
       topText = 'English';
     } else {
@@ -140,9 +138,7 @@ class ImeKeyboard extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12),
                   child: Text(
                     topText,
-                    style: hasComposing
-                        ? ts(14, w: FontWeight.w600, color: accent.soft)
-                        : ts(12, color: C.faint),
+                    style: ts(12, color: C.faint),
                   ),
                 ),
                 const Spacer(),
@@ -193,7 +189,7 @@ class ImeKeyboard extends StatelessWidget {
           onTap: () => ime.commitCandidateAt(i),
           child: Container(
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
               w,
               style: ts(

@@ -1,11 +1,19 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'models.dart';
 import 'native.dart';
 
 Future<File> _dataFile() async {
   var dir = await Native.filesDir();
   if (dir.isEmpty) dir = Directory.systemTemp.path;
-  return File('$dir/shixue_data.json');
+  // flutter test 运行时不同测试文件在并行 Isolate/进程中同时读写存储，
+  // 按进程号隔离文件名，避免测试之间互相 clearData/覆盖造成偶发失败；
+  // 同一进程内多个 AppState 共享同一文件，重启恢复类测试不受影响。
+  final name = Platform.environment.containsKey('FLUTTER_TEST')
+      ? 'shixue_data_$pid.json'
+      : 'shixue_data.json';
+  return File('$dir/$name');
 }
 
 File _tmpFile(File f) => File('${f.path}.tmp');
@@ -55,4 +63,8 @@ Future<String?> pickImage(String source) => Native.pickImage(source);
 Future<String?> exportFile(String name, String content) =>
     Native.exportFile(name, content);
 
+Future<PickedDoc?> pickDocument() => Native.pickDocument();
+
 Future<String?> importFile() => Native.importFile();
+
+Future<bool> downloadImageBytes(String name, Uint8List bytes) async => false;

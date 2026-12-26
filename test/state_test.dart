@@ -38,6 +38,7 @@ void main() {
 
   test('设置草稿：编辑不生效，取消后原设置保持不变', () async {
     final app = await _freshApp();
+    app.settings.theme = 'dark';
     app.openSettings();
     expect(app.sheet, 'settings');
     app.settingsDraft
@@ -46,7 +47,7 @@ void main() {
       ..theme = 'light';
     // 草稿改动不影响正式设置
     expect(app.settings.llmKey, '');
-    expect(app.settings.llmModel, 'deepseek-chat');
+    expect(app.settings.llmModel, 'deepseek-flash');
     expect(app.isDark, true);
     app.closeSheet();
     expect(app.sheet, '');
@@ -63,7 +64,7 @@ void main() {
       ..llmKey = ''
       ..llmModel = '';
     app.saveSettings();
-    expect(app.toast.text, contains('Base URL'));
+    expect(app.toast.text, '请填写地址');
     expect(app.sheet, 'settings'); // 校验失败不关闭页面
     expect(app.needsSetup, true);
 
@@ -77,7 +78,7 @@ void main() {
     expect(app.needsSetup, false);
     expect(app.modeLabel, '大模型 API');
     expect(app.toast.theme, 'warning');
-    expect(app.toast.text, contains('明文 HTTP'));
+    expect(app.toast.text, '已保存');
 
     // Dify 模式：必须有 Workflow Key
     app.openSettings();
@@ -86,7 +87,7 @@ void main() {
       ..baseUrl = 'https://api.dify.ai/v1'
       ..workflowKey = '';
     app.saveSettings();
-    expect(app.toast.text, contains('Workflow App Key'));
+    expect(app.toast.text, '请填写Key');
     expect(app.sheet, 'settings');
     app.dispose();
   });
@@ -152,8 +153,7 @@ void main() {
         true);
     expect((slim['daily'] as Map)['offset'], 3);
     expect(((slim['daily'] as Map)['ai'] as List).length, 1);
-    expect(app.toast.text, contains('不含图片'));
-    expect(app.toast.text, contains('不含 API Key'));
+    expect(app.toast.text, '已导出');
 
     // 2) 含图片
     captured = null;
@@ -162,7 +162,7 @@ void main() {
     final fullHist = (full['history'] as List).first as Map<String, dynamic>;
     expect((fullHist['form'] as Map)['qImg'], img);
     expect(((fullHist['chat'] as List).first as Map)['image'], img);
-    expect(app.toast.text, contains('含图片'));
+    expect(app.toast.text, '已导出');
     expect(captured!.length, greaterThan(0));
 
     // 3) 导入含图片的备份：恢复答疑与每日题，保留本机 Key，切到浅色主题
@@ -216,13 +216,13 @@ void main() {
     expect(app.single.loading, false);
     expect(app.tab, 'correct');
     expect(app.correctView, 'single');
-    expect(app.toast.text, '已取消本次批改');
+    expect(app.toast.text, '已取消批改');
 
     app.correctView = 'exam';
     app.exam.loading = true;
     expect(app.handleBack(), true);
     expect(app.exam.loading, false);
-    expect(app.toast.text, '已取消整卷批改');
+    expect(app.toast.text, '已取消批改');
     app.dispose();
   });
 
@@ -254,8 +254,9 @@ void main() {
     app.dispose();
   });
 
-  test('相似题按需生成：批改后为空，点击举一反三才生成并写入历史', () async {
+  test('演示模式下相似题按需生成：批改后为空，点击举一反三才生成并写入历史', () async {
     final app = await _freshApp();
+    app.settings.demoMode = true;
     app.goCorrect('single');
     app.fillSampleForCurrent();
     await app.runSingle();
@@ -283,7 +284,7 @@ void main() {
     final firstStem = rep.similar.first.stem;
     await app.generateSimilar();
     expect(app.single.report!.similar.first.stem, firstStem);
-    expect(app.toast.text, contains('相似题'));
+    expect(app.toast.text, '未配置API');
     app.dispose();
   });
 }

@@ -428,4 +428,145 @@ void main() {
     }
   });
 
+
+  test('深度思考：请求附带 thinking 参数，流式解析 reasoning_content 并回调', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final server = await _serve((req) async {
+      final raw = await utf8.decoder.bind(req).join();
+      bodies.add(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      req.response.headers.set('content-type', 'text/event-stream; charset=utf-8');
+      req.response.write('data: {"choices":[{"delta":{"reasoning_content":"先分析"}}]}\n\n');
+      req.response.write('data: {"choices":[{"delta":{"reasoning_content":"题意"}}]}\n\n');
+      req.response.write('data: {"choices":[{"delta":{"content":"答案"}}]}\n\n');
+      req.response.write('data: {"choices":[{"delta":{"content":"如下"}}]}\n\n');
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    final reasonings = <String>[];
+    final deltas = <String>[];
+    final out = await Llm.chat(
+      _settings(server.port),
+      [
+        {'role': 'user', 'content': 'hi'}
+      ],
+      onDelta: deltas.add,
+      onReasoning: reasonings.add,
+    );
+    expect(out, '答案如下');
+    expect(deltas, ['答案', '答案如下']);
+    expect(reasonings, ['先分析', '先分析题意']);
+    expect(bodies.first['thinking'], {'type': 'enabled'});
+
+    // 关闭深度思考后不携带 thinking 参数
+    final off = _settings(server.port)..llmThinking = false;
+    await Llm.chat(
+      off,
+      [
+        {'role': 'user', 'content': 'hi'}
+      ],
+      onReasoning: (_) {},
+    );
+    expect(bodies.last.containsKey('thinking'), false);
+    // 非 DeepSeek 模型不附加 DeepSeek 专有参数
+    final other = _settings(server.port)..llmModel = 'gpt-4o-mini';
+    await Llm.chat(
+      other,
+      [
+        {'role': 'user', 'content': 'hi'}
+      ],
+    );
+    expect(bodies.last.containsKey('thinking'), false);
+  });
+
+  test('深度思考：非流式响应中的 reasoning_content 也会回调', () async {
+    final server = await _serve((req) async {
+      await req.drain<void>();
+      req.response.headers.set('content-type', 'application/json; charset=utf-8');
+      req.response.write(jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'reasoning_content': '先算判别式',
+              'content': '答案：两个实根'
+            }
+          }
+        ]
+      }));
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    final reasonings = <String>[];
+    final out = await Llm.chat(
+      _settings(server.port),
+      [
+        {'role': 'user', 'content': '解方程'}
+      ],
+      stream: false,
+      onReasoning: reasonings.add,
+    );
+    expect(out, '答案：两个实根');
+    expect(reasonings, ['先算判别式']);
+  });
+
+  test('联网 + 深度思考：带 tools 的多轮历史回传 reasoning_content', () async {
+    final bodies = <Map<String, dynamic>>[];
+    final server = await _serve((req) async {
+      final raw = await utf8.decoder.bind(req).join();
+      bodies.add(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      req.response.headers.set('content-type', 'text/event-stream; charset=utf-8');
+      req.response.write('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n');
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    final s = _settings(server.port)..llmWebSearch = true;
+    final prior = [
+      ChatMsg(role: 'user', text: '第一问'),
+      ChatMsg(role: 'ai', text: '第一答', reasoning: '第一轮思考'),
+      ChatMsg(role: 'user', text: '第二问'),
+      ChatMsg(role: 'ai', text: '第二答', reasoning: '第二轮思考'),
+    ];
+    await Llm.ask(s, prior, '第三问', '');
+    final msgs = (bodies.last['messages'] as List).cast<Map>();
+    final assistants = msgs.where((m) => m['role'] == 'assistant').toList();
+    expect(assistants, isNotEmpty);
+    expect(assistants.first['reasoning_content'], '第一轮思考');
+    // 答疑请求始终携带 render_html 工具，同样需要回传历史 reasoning_content
+    final plain = _settings(server.port);
+    await Llm.ask(plain, prior, '第三问', '');
+    final plainMsgs = (bodies.last['messages'] as List).cast<Map>();
+    final plainAssistants =
+        plainMsgs.where((m) => m['role'] == 'assistant').toList();
+    expect(plainAssistants.first['reasoning_content'], '第一轮思考');
+    // 关闭深度思考后不再回传
+    final noThink = _settings(server.port)..llmThinking = false;
+    await Llm.ask(noThink, prior, '第三问', '');
+    final noThinkMsgs = (bodies.last['messages'] as List).cast<Map>();
+    for (final m in noThinkMsgs.where((m) => m['role'] == 'assistant')) {
+      expect(m.containsKey('reasoning_content'), false);
+    }
+  });
+
+  test('ChatMsg 持久化保留思考过程与耗时', () {
+    final m = ChatMsg(role: 'ai', text: '答案', reasoning: '思考过程', reasoningMs: 2300);
+    final back = ChatMsg.fromJson(m.toJson());
+    expect(back.reasoning, '思考过程');
+    expect(back.reasoningMs, 2300);
+    expect(back.reasoningActive, isFalse);
+    // 空思考不写入 JSON，保持旧数据体积
+    expect(ChatMsg(role: 'ai', text: 'hi').toJson().containsKey('reasoning'), false);
+  });
+
+  test('Settings 深度思考默认开启，并可从旧配置兼容读取', () {
+    expect(Settings().llmThinking, isTrue);
+    expect(Settings.fromJson({}).llmThinking, isTrue);
+    expect(Settings.fromJson({'llmThinking': false}).llmThinking, isFalse);
+    final off = Settings()..llmThinking = false;
+    expect(Settings.fromJson(off.toJson()).llmThinking, isFalse);
+  });
+
 }

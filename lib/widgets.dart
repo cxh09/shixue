@@ -2,31 +2,163 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'plot.dart';
 
 import 'responsive.dart';
 import 'state.dart';
 import 'theme.dart';
 
+/// 当前 Tab 是否处于激活状态；隐藏 Tab 里的组件只读取状态、不订阅全局通知，
+/// 避免流式输出（约 25 次/秒通知）时后台三个 Tab 也跟着整棵树重建。
+class ActiveScope extends InheritedWidget {
+  final bool active;
+  const ActiveScope({Key? key, required this.active, required Widget child})
+    : super(key: key, child: child);
+
+  /// 当前组件所在的 Tab 是否激活；不在任何 Tab 内（如全屏路由）时视为激活
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ActiveScope>()?.active ?? true;
+
+  @override
+  bool updateShouldNotify(ActiveScope oldWidget) => active != oldWidget.active;
+}
+
 /* 全局状态注入：依赖它的组件会在 state.notifyListeners 时重建 */
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({Key? key, required AppState app, required Widget child})
-      : super(key: key, notifier: app, child: child);
+    : super(key: key, notifier: app, child: child);
 
   static AppState of(BuildContext context) {
-    final w = context.dependOnInheritedWidgetOfExactType<AppScope>();
+    // 隐藏 Tab 只读取不订阅（但仍依赖 ActiveScope，切换 Tab 时会重建并重新订阅）
+    final active =
+        context.dependOnInheritedWidgetOfExactType<ActiveScope>()?.active ??
+        true;
+    final w = active
+        ? context.dependOnInheritedWidgetOfExactType<AppScope>()
+        : context.getInheritedWidgetOfExactType<AppScope>();
+    return w!.notifier!;
+  }
+
+  /// 读取但**不建立依赖**：供自行监听 AppState 的页面/组件使用，
+  /// 避免每次状态通知都触发整棵子树重建。
+  static AppState read(BuildContext context) {
+    final w = context.getInheritedWidgetOfExactType<AppScope>();
     return w!.notifier!;
   }
 }
 
+/// dataUrl 解码结果缓存：按总字节数 + 条目数限制（而不是只留 8 张）。
+/// 之前的 8 张 LRU 在长会话里会被聊天图、缩略图、查看器互相挤出缓存，
+/// 下一次重建又得重新 base64 解码并产生新的 Uint8List 实例，
+/// 导致 Image.memory 缓存键失效、图片反复重新解码（看起来一闪一闪）。
+final Map<String, Uint8List?> _dataUrlCache = <String, Uint8List?>{};
+int _dataUrlCacheBytes = 0;
+// 上限收紧到 48MB / 192 项：长会话内已持久化的图片本身也占内存，
+// 解码缓存不宜无界放大，超出后按最久未使用淘汰。
+const int _kDataUrlCacheMaxBytes = 48 * 1024 * 1024;
+const int _kDataUrlCacheMaxEntries = 192;
+
 Uint8List? decodeDataUrl(String dataUrl) {
+  if (_dataUrlCache.containsKey(dataUrl)) {
+    final hit = _dataUrlCache.remove(dataUrl);
+    _dataUrlCache[dataUrl] = hit;
+    return hit;
+  }
+  Uint8List? out;
   try {
     final i = dataUrl.indexOf(',');
-    if (i < 0) return null;
-    return base64Decode(dataUrl.substring(i + 1));
+    if (i >= 0) out = base64Decode(dataUrl.substring(i + 1));
   } catch (_) {
-    return null;
+    out = null;
+  }
+  _dataUrlCache[dataUrl] = out;
+  if (out != null) _dataUrlCacheBytes += out.length;
+  while (_dataUrlCache.length > _kDataUrlCacheMaxEntries ||
+      _dataUrlCacheBytes > _kDataUrlCacheMaxBytes) {
+    if (_dataUrlCache.length <= 1) break;
+    final k = _dataUrlCache.keys.first;
+    final v = _dataUrlCache.remove(k);
+    if (v != null) _dataUrlCacheBytes -= v.length;
+  }
+  return out;
+}
+
+/// 显示 dataUrl 图片：只在 dataUrl 变化时解码一次，把字节数组保存在 State 里。
+/// 父级重建（流式输出时每 40ms 一次、滚动、输入等）不会重新解码，也不会换掉
+/// ImageProvider 的缓存键，图片因此不会闪烁或短暂消失。
+class DataImage extends StatefulWidget {
+  final String dataUrl;
+  final double? width;
+  final double? height;
+  final double? placeholderHeight;
+  final BoxFit fit;
+  final int? cacheWidth;
+
+  const DataImage(
+    this.dataUrl, {
+    Key? key,
+    this.width,
+    this.height,
+    this.placeholderHeight,
+    this.fit = BoxFit.cover,
+    this.cacheWidth,
+  }) : super(key: key);
+
+  @override
+  State<DataImage> createState() => _DataImageState();
+}
+
+class _DataImageState extends State<DataImage> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = decodeDataUrl(widget.dataUrl);
+  }
+
+  @override
+  void didUpdateWidget(DataImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.dataUrl != widget.dataUrl) {
+      _bytes = decodeDataUrl(widget.dataUrl);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes == null || bytes.isEmpty) {
+      return SizedBox(
+        width: widget.width,
+        height: widget.placeholderHeight ?? widget.height,
+      );
+    }
+    // 占位与真实图片使用同一高度：未指定 height 但给了 placeholderHeight 时，
+    // 也按 placeholderHeight 固定高度显示（配合 cover 裁切），避免解码完成后
+    // 从占位高度跳成图片原始宽高比的高度，导致消息列表和滚动条反复跳动。
+    final h = widget.height ?? widget.placeholderHeight;
+    return Image.memory(
+      bytes,
+      width: widget.width,
+      height: h,
+      fit: widget.fit,
+      gaplessPlayback: true,
+      cacheWidth: widget.cacheWidth,
+      frameBuilder: (context, child, frame, wasSyncLoaded) {
+        if (wasSyncLoaded || frame != null) return child;
+        // 首帧解码完成前给一个占位，避免图片高度从 0 突然撑开导致列表跳动
+        return SizedBox(
+          width: widget.width,
+          height: h,
+          child: ColoredBox(color: C.field),
+        );
+      },
+    );
   }
 }
 
@@ -105,10 +237,17 @@ class SetupBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('尚未接入 AI 模型', style: ts(13.5, w: FontWeight.w700, color: C.strong)),
+                Text(
+                  '尚未接入 AI 模型',
+                  style: ts(13.5, w: FontWeight.w700, color: C.strong),
+                ),
                 const SizedBox(height: 2),
-                Text('当前展示的是本地示例内容，接入后可使用 AI 批改、讲题与答疑。',
-                    style: ts(11.5, color: C.text2, h: 1.55)),
+                Text(
+                  app.demoMode
+                      ? '当前已开启演示模式，将使用本地示例内容；接入后可使用 AI 批改、讲题与答疑。'
+                      : '接入后可使用 AI 批改、讲题与答疑。',
+                  style: ts(11.5, color: C.text2, h: 1.55),
+                ),
               ],
             ),
           ),
@@ -120,9 +259,18 @@ class SetupBanner extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: app.openSettings,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                decoration: BoxDecoration(color: accent.hex, borderRadius: BorderRadius.circular(10)),
-                child: Text('去接入', style: ts(12, w: FontWeight.w700, color: accent.ink)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: accent.hex,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  '去接入',
+                  style: ts(12, w: FontWeight.w700, color: accent.ink),
+                ),
               ),
             ),
           ),
@@ -137,17 +285,25 @@ class TextBtn extends StatelessWidget {
   final VoidCallback? onTap;
   final bool disabled;
 
-  const TextBtn(this.text, {Key? key, this.onTap, this.disabled = false}) : super(key: key);
+  const TextBtn(this.text, {Key? key, this.onTap, this.disabled = false})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: disabled ? null : onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: Text(text, style: ts(13.5, w: FontWeight.w600, color: disabled ? C.text3 : accent.hex)),
+        child: Text(
+          text,
+          style: ts(
+            13.5,
+            w: FontWeight.w600,
+            color: disabled ? C.text3 : accent.hex,
+          ),
+        ),
       ),
     );
   }
@@ -162,9 +318,13 @@ class MHead extends StatelessWidget {
   /// 传入后标题区域可点击（替代顶部「更多」入口）；不传时标题仅展示、不拦截手势。
   final VoidCallback? onTitleTap;
 
-  const MHead(
-      {Key? key, this.left, required this.title, this.right, this.onTitleTap})
-      : super(key: key);
+  const MHead({
+    Key? key,
+    this.left,
+    required this.title,
+    this.right,
+    this.onTitleTap,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +379,12 @@ class SimpleHead extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: 56,
-      child: Center(child: Text(title, style: ts(18, w: FontWeight.w700, color: C.strong))),
+      child: Center(
+        child: Text(
+          title,
+          style: ts(18, w: FontWeight.w700, color: C.strong),
+        ),
+      ),
     );
   }
 }
@@ -250,11 +415,16 @@ class RippleTap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = padding == null ? child : Padding(padding: padding!, child: child);
+    final content = padding == null
+        ? child
+        : Padding(padding: padding!, child: child);
     final material = Material(
       color: color ?? Colors.transparent,
       type: color == null ? MaterialType.transparency : MaterialType.canvas,
-      shape: RoundedRectangleBorder(borderRadius: borderRadius, side: side ?? BorderSide.none),
+      shape: RoundedRectangleBorder(
+        borderRadius: borderRadius,
+        side: side ?? BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: onTap == null
           ? content
@@ -268,7 +438,9 @@ class RippleTap extends StatelessWidget {
               child: content,
             ),
     );
-    return margin == null ? material : Container(margin: margin, child: material);
+    return margin == null
+        ? material
+        : Container(margin: margin, child: material);
   }
 }
 
@@ -334,7 +506,11 @@ class CardBox extends StatelessWidget {
       child: child,
     );
     if (onTap == null) return box;
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: box);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: box,
+    );
   }
 }
 
@@ -359,7 +535,12 @@ class BadgeTag extends StatelessWidget {
         text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: ts(11, w: FontWeight.w600, color: green ? accent.soft : C.amberSoft, ls: 0.2),
+        style: ts(
+          11,
+          w: FontWeight.w600,
+          color: green ? accent.soft : C.amberSoft,
+          ls: 0.2,
+        ),
       ),
     );
   }
@@ -372,7 +553,13 @@ class CtaBtn extends StatelessWidget {
   final bool ghost;
   final bool busy;
 
-  const CtaBtn(this.text, {Key? key, this.onTap, this.ghost = false, this.busy = false}) : super(key: key);
+  const CtaBtn(
+    this.text, {
+    Key? key,
+    this.onTap,
+    this.ghost = false,
+    this.busy = false,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -384,11 +571,18 @@ class CtaBtn extends StatelessWidget {
           ? SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(accent.ink)),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(accent.ink),
+              ),
             )
           : Text(
               text,
-              style: ts(ghost ? 13 : 16, w: FontWeight.w700, color: ghost ? C.body : accent.ink),
+              style: ts(
+                ghost ? 13 : 16,
+                w: FontWeight.w700,
+                color: ghost ? C.body : accent.ink,
+              ),
             ),
     );
     return RippleTap(
@@ -437,7 +631,11 @@ class SwitchText extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
               child: Text(
                 options[i],
-                style: ts(fontSize, w: on ? FontWeight.w700 : FontWeight.w600, color: on ? C.strong : C.text3),
+                style: ts(
+                  fontSize,
+                  w: on ? FontWeight.w700 : FontWeight.w600,
+                  color: on ? C.strong : C.text3,
+                ),
               ),
             ),
           ),
@@ -474,55 +672,71 @@ class ButtonStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = Accent.byKey('green');
-    return LayoutBuilder(builder: (context, box) {
-      if (options.isEmpty) return const SizedBox.shrink();
-      const pad = 4.0;
-      final itemW = (box.maxWidth - pad * 2) / options.length;
-      var idx = options.indexWhere((e) => e.value == value);
-      if (idx < 0) idx = 0;
-      return Container(
-        padding: const EdgeInsets.all(pad),
-        decoration: BoxDecoration(
-          color: C.fill2,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: SizedBox(
-          height: 46,
-          child: Stack(
-            clipBehavior: Clip.antiAlias,
-            children: [
-              // 整条只有一个高亮块：切换时从旧选项平滑滑到新选项，
-              // 而不是每一项各自瞬间变色。
-              AnimatedPositioned(
-                key: const ValueKey('button-strip-indicator'),
-                duration: kAnim,
-                curve: Curves.easeOutCubic,
-                left: idx * itemW,
-                top: 0,
-                bottom: 0,
-                width: itemW,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: accent.hex,
-                    borderRadius: BorderRadius.circular(11),
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (options.isEmpty) return const SizedBox.shrink();
+        const pad = 4.0;
+        final itemW = (box.maxWidth - pad * 2) / options.length;
+        var idx = options.indexWhere((e) => e.value == value);
+        if (idx < 0) idx = 0;
+        return Container(
+          padding: const EdgeInsets.all(pad),
+          decoration: BoxDecoration(
+            color: C.fill2,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: SizedBox(
+            height: 46,
+            child: Stack(
+              clipBehavior: Clip.antiAlias,
+              children: [
+                // 整条只有一个高亮块：切换时从旧选项平滑滑到新选项，
+                // 而不是每一项各自瞬间变色。
+                AnimatedPositioned(
+                  key: const ValueKey('button-strip-indicator'),
+                  duration: kAnim,
+                  curve: Curves.easeOutCubic,
+                  left: idx * itemW,
+                  top: 0,
+                  bottom: 0,
+                  width: itemW,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: accent.hex,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
                   ),
                 ),
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final opt in options)
-                    Expanded(child: _item(context, accent, opt.key, opt.value, ripple)),
-                ],
-              ),
-            ],
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final opt in options)
+                      Expanded(
+                        child: _item(
+                          context,
+                          accent,
+                          opt.key,
+                          opt.value,
+                          ripple,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 
-  Widget _item(BuildContext context, Accent accent, String label, String val, bool ripple) {
+  Widget _item(
+    BuildContext context,
+    Accent accent,
+    String label,
+    String val,
+    bool ripple,
+  ) {
     final on = val == value;
     final icon = iconOf?.call(val);
     final content = Center(
@@ -541,9 +755,11 @@ class ButtonStrip extends StatelessWidget {
               ],
               Text(
                 label,
-                style: ts(14,
-                    w: on ? FontWeight.w700 : FontWeight.w600,
-                    color: on ? accent.ink : C.text2),
+                style: ts(
+                  14,
+                  w: on ? FontWeight.w700 : FontWeight.w600,
+                  color: on ? accent.ink : C.text2,
+                ),
               ),
             ],
           ),
@@ -576,6 +792,163 @@ class ButtonStrip extends StatelessWidget {
 /// shell 的 WillPopScope 依据本计数优先关闭最上层面板，避免返回穿透到面板后面的页面。
 int openSheetCount = 0;
 
+class _OpenModalRecord {
+  _OpenModalRecord(this.nav, this.token);
+  final NavigatorState nav;
+  final Object token;
+}
+
+final List<_OpenModalRecord> _openModals = <_OpenModalRecord>[];
+
+/// 统一登记原生弹窗（bottom sheet / dialog / generalDialog）路由：
+/// 应用内嵌套了子 Navigator（Shell 的 pages 栈），系统返回键只会到达外层
+/// Shell 的 WillPopScope；登记后由 Shell 按记录精确 pop 弹窗所在的 Navigator，
+/// 避免返回穿透导致直接关掉底层页面（如摸鱼小程序）。
+Future<T> trackModalRoute<T>(NavigatorState nav, Future<T> future) {
+  final token = Object();
+  openSheetCount++;
+  _openModals.add(_OpenModalRecord(nav, token));
+  return future.whenComplete(() {
+    openSheetCount--;
+    _openModals.removeWhere((r) => identical(r.token, token));
+  });
+}
+
+/// 系统返回键调用：关闭当前最上层的原生弹窗。成功找到并派发 pop 返回 true。
+bool closeTopOpenModal() {
+  for (var i = _openModals.length - 1; i >= 0; i--) {
+    final nav = _openModals[i].nav;
+    if (!nav.mounted) continue;
+    if (nav.canPop()) {
+      nav.maybePop();
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 轻量确认弹窗：用于「清空对话」「移除收藏」等不可撤销操作，避免误触。
+/// 返回 true 表示用户确认，取消 / 点空白 / 返回键均为 false。
+Future<bool> showAppConfirm(
+  BuildContext context, {
+  required String title,
+  String message = '',
+  String confirmLabel = '确定',
+  String cancelLabel = '取消',
+  bool danger = true,
+}) async {
+  // AppScope 位于 MaterialApp 的 home 内部，弹窗路由拿不到它，先在这里取主题色
+  final accent = AppScope.of(context).accent;
+  final r = await trackModalRoute(
+    Navigator.of(context),
+    showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: cancelLabel,
+      barrierColor: const Color(0x80000000),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, a1, a2) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Material(
+              color: C.card,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: ts(17, w: FontWeight.w700, color: C.strong),
+                    ),
+                    if (message.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(message, style: ts(13.5, color: C.text2, h: 1.6)),
+                    ],
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Semantics(
+                          button: true,
+                          label: cancelLabel,
+                          child: GestureDetector(
+                            key: const ValueKey('confirm-cancel'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => Navigator.of(ctx).pop(false),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 9,
+                              ),
+                              child: Text(
+                                cancelLabel,
+                                style: ts(
+                                  14,
+                                  w: FontWeight.w600,
+                                  color: C.text2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Semantics(
+                          button: true,
+                          label: confirmLabel,
+                          child: GestureDetector(
+                            key: const ValueKey('confirm-ok'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => Navigator.of(ctx).pop(true),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: danger ? C.red : accent.hex,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                confirmLabel,
+                                style: ts(
+                                  14,
+                                  w: FontWeight.w600,
+                                  color: danger ? Colors.white : accent.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      transitionBuilder: (ctx, a1, a2, child) {
+        final t = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: t,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1).animate(t),
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
+  return r ?? false;
+}
+
 /// 通用「选择面板」（Button Sheet）：从底部弹起，标题 + 说明 + 一排分段按钮。
 /// 左上角「收起」取消返回 null；选择选项后点右上角「确认」返回选中值；
 /// 点空白处/返回键关闭返回 null。
@@ -590,28 +963,35 @@ Future<String?> showChoiceSheet(
   IconData? Function(String)? iconOf,
 }) {
   final wide = AppLayout.of(context).isTablet;
-  openSheetCount++;
-  return showModalBottomSheet<String>(
-    context: context,
-    backgroundColor: C.sheetBg,
-    barrierColor: const Color(0x80000000),
-    elevation: 0,
-    isScrollControlled: true,
-    constraints: wide ? const BoxConstraints(maxWidth: kFormMaxWidth) : null,
-    shape: wide
-        ? const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)))
-        : null,
-    clipBehavior: wide ? Clip.antiAlias : null,
-    builder: (ctx) => _ChoiceSheet(
-      title: title,
-      subtitle: subtitle,
-      previewOf: previewOf,
-      options: options,
-      initialValue: value,
-      iconOf: iconOf,
+  return trackModalRoute(
+    Navigator.of(context),
+    showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: C.sheetBg,
+      barrierColor: const Color(0x80000000),
+      elevation: 0,
+      isScrollControlled: true,
+      constraints: wide ? const BoxConstraints(maxWidth: kFormMaxWidth) : null,
+      shape: wide
+          ? const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            )
+          : null,
+      clipBehavior: wide ? Clip.antiAlias : null,
+      // 底部弹层内部保持夹紧滚动，不使用全局的 iOS 回弹
+      builder: (ctx) => ScrollConfiguration(
+        behavior: const SheetScrollBehavior(),
+        child: _ChoiceSheet(
+          title: title,
+          subtitle: subtitle,
+          previewOf: previewOf,
+          options: options,
+          initialValue: value,
+          iconOf: iconOf,
+        ),
+      ),
     ),
-  ).whenComplete(() => openSheetCount--);
+  );
 }
 
 /// 选择面板的内容。选中状态必须存在 State 里：
@@ -741,7 +1121,12 @@ class ChoicePill extends StatelessWidget {
   final VoidCallback onTap;
   final double fontSize;
 
-  const ChoicePill(this.label, {Key? key, required this.onTap, this.fontSize = 16}) : super(key: key);
+  const ChoicePill(
+    this.label, {
+    Key? key,
+    required this.onTap,
+    this.fontSize = 16,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -754,12 +1139,57 @@ class ChoicePill extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: ts(fontSize, w: FontWeight.w700, color: C.strong)),
+            Text(
+              label,
+              style: ts(fontSize, w: FontWeight.w700, color: C.strong),
+            ),
             const SizedBox(width: 5),
             Icon(LucideIcons.chevronsUpDown, size: 15, color: C.text2),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 带「正在拼写」下划线的输入框控制器：
+/// 内置输入法把拼音临时写入输入框并标记 composing 区间；只读输入框默认会忽略
+/// composing 区间，这里显式渲染下划线，让拼音与已上屏文字区分开。
+class ImeTextController extends TextEditingController {
+  ImeTextController({super.text});
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final v = value;
+    if (v.composing.isValid &&
+        !v.composing.isCollapsed &&
+        v.isComposingRangeValid) {
+      final composingStyle =
+          style?.merge(
+            TextStyle(
+              decoration: TextDecoration.underline,
+              decorationColor: style.color,
+              decorationThickness: 1.4,
+            ),
+          ) ??
+          const TextStyle(decoration: TextDecoration.underline);
+      return TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: v.composing.textBefore(v.text)),
+          TextSpan(style: composingStyle, text: v.composing.textInside(v.text)),
+          TextSpan(text: v.composing.textAfter(v.text)),
+        ],
+      );
+    }
+    return super.buildTextSpan(
+      context: context,
+      style: style,
+      withComposing: withComposing,
     );
   }
 }
@@ -795,7 +1225,7 @@ class _MInputState extends State<MInput> {
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
-    _controller = widget.controller ?? TextEditingController();
+    _controller = widget.controller ?? ImeTextController();
   }
 
   @override
@@ -829,8 +1259,9 @@ class _MInputState extends State<MInput> {
               showCursor: imeOn ? true : null,
               // 内置输入法接管时屏蔽选择工具栏：只读框上它只有无意义的「Select all」，
               // 且敲键盘不会让它消失
-              contextMenuBuilder:
-                  imeOn ? (context, state) => const SizedBox.shrink() : null,
+              contextMenuBuilder: imeOn
+                  ? (context, state) => const SizedBox.shrink()
+                  : null,
               obscureText: widget.password,
               maxLength: widget.maxLength > 0 ? widget.maxLength : null,
               onChanged: widget.onChanged,
@@ -884,7 +1315,7 @@ class _MTextAreaState extends State<MTextArea> {
   void initState() {
     super.initState();
     _ownsController = widget.controller == null;
-    _controller = widget.controller ?? TextEditingController();
+    _controller = widget.controller ?? ImeTextController();
   }
 
   @override
@@ -910,8 +1341,9 @@ class _MTextAreaState extends State<MTextArea> {
         readOnly: imeOn,
         keyboardType: imeOn ? TextInputType.none : null,
         showCursor: imeOn ? true : null,
-        contextMenuBuilder:
-            imeOn ? (context, state) => const SizedBox.shrink() : null,
+        contextMenuBuilder: imeOn
+            ? (context, state) => const SizedBox.shrink()
+            : null,
         minLines: widget.minLines,
         maxLines: widget.maxLines,
         onChanged: widget.onChanged,
@@ -971,7 +1403,7 @@ class _PlainInputState extends State<PlainInput> {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = AppScope.read(context);
     final accent = app.accent;
     final imeOn = app.settings.imeEnabled;
     return TextField(
@@ -980,8 +1412,9 @@ class _PlainInputState extends State<PlainInput> {
       readOnly: imeOn,
       keyboardType: imeOn ? TextInputType.none : null,
       showCursor: imeOn ? true : null,
-      contextMenuBuilder:
-          imeOn ? (context, state) => const SizedBox.shrink() : null,
+      contextMenuBuilder: imeOn
+          ? (context, state) => const SizedBox.shrink()
+          : null,
       minLines: 1,
       maxLines: 3,
       onChanged: widget.onChanged,
@@ -1008,7 +1441,8 @@ class FieldLabel extends StatelessWidget {
   final String text;
   final String? badge;
   final bool optional;
-  const FieldLabel(this.text, {Key? key, this.badge, this.optional = false}) : super(key: key);
+  const FieldLabel(this.text, {Key? key, this.badge, this.optional = false})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -1017,7 +1451,10 @@ class FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(2, 0, 2, 7),
       child: Row(
         children: [
-          Text(text, style: ts(12.5, w: FontWeight.w600, color: C.soft)),
+          Text(
+            text,
+            style: ts(12.5, w: FontWeight.w600, color: C.soft),
+          ),
           if (badge != null) ...[
             const SizedBox(width: 4),
             Container(
@@ -1028,7 +1465,11 @@ class FieldLabel extends StatelessWidget {
               ),
               child: Text(
                 badge!,
-                style: ts(10, w: FontWeight.w600, color: optional ? C.soft : accent.hex),
+                style: ts(
+                  10,
+                  w: FontWeight.w600,
+                  color: optional ? C.soft : accent.hex,
+                ),
               ),
             ),
           ],
@@ -1104,30 +1545,39 @@ class ListRow extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: ts(15.5, w: boldTitle ? FontWeight.w600 : FontWeight.w500, color: danger ? C.redSoft : C.text),
+              style: ts(
+                15.5,
+                w: boldTitle ? FontWeight.w600 : FontWeight.w500,
+                color: danger ? C.redSoft : C.text,
+              ),
             ),
           ),
           if (value != null) ...[
             const SizedBox(width: 8),
-            // 值区域不参与 flex 分配（不加 Flexible），由左侧标题的 Expanded
-            // 独占剩余空间，从而把所有 value 推到最右、紧贴 trailing 图标。
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (valueIcon != null) ...[
-                  Icon(valueIcon, size: 18, color: vc),
-                  const SizedBox(width: 4),
-                ],
-                Flexible(
-                  child: Text(
-                    value!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: ts(13, color: vc),
+            // 值区域正常时按内容宽度紧贴右侧；同时限制最大宽度（屏宽 45%），
+            // 避免窄屏或长值（如包名）把左侧标题与 trailing 挤出屏幕。
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (valueIcon != null) ...[
+                    Icon(valueIcon, size: 18, color: vc),
+                    const SizedBox(width: 4),
+                  ],
+                  Flexible(
+                    child: Text(
+                      value!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: ts(13, color: vc),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
           if (trailingWidget != null) ...[
@@ -1145,7 +1595,9 @@ class ListRow extends StatelessWidget {
       return Material(
         type: MaterialType.transparency,
         clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: rippleRadius ?? BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: rippleRadius ?? BorderRadius.circular(12),
+        ),
         child: InkWell(
           onTap: onTap,
           splashFactory: InkRipple.splashFactory,
@@ -1156,7 +1608,11 @@ class ListRow extends StatelessWidget {
         ),
       );
     }
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: content);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: content,
+    );
   }
 }
 
@@ -1230,7 +1686,12 @@ class RadioDot extends StatelessWidget {
   final bool selected;
   final String label;
   final VoidCallback onTap;
-  const RadioDot({Key? key, required this.selected, required this.label, required this.onTap}) : super(key: key);
+  const RadioDot({
+    Key? key,
+    required this.selected,
+    required this.label,
+    required this.onTap,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -1246,20 +1707,33 @@ class RadioDot extends StatelessWidget {
             height: 18,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: selected ? accent.hex : C.faint, width: 1.5),
+              border: Border.all(
+                color: selected ? accent.hex : C.faint,
+                width: 1.5,
+              ),
             ),
             child: selected
                 ? Center(
                     child: Container(
                       width: 9,
                       height: 9,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: accent.hex),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent.hex,
+                      ),
                     ),
                   )
                 : null,
           ),
           const SizedBox(width: 7),
-          Text(label, style: ts(13.5, color: selected ? C.strong : C.text2, w: selected ? FontWeight.w600 : FontWeight.w400)),
+          Text(
+            label,
+            style: ts(
+              13.5,
+              color: selected ? C.strong : C.text2,
+              w: selected ? FontWeight.w600 : FontWeight.w400,
+            ),
+          ),
         ],
       ),
     );
@@ -1270,26 +1744,32 @@ class RadioDot extends StatelessWidget {
 class ScoreRing extends StatelessWidget {
   final double score;
   final double fullScore;
-  const ScoreRing({Key? key, required this.score, required this.fullScore}) : super(key: key);
+  const ScoreRing({Key? key, required this.score, required this.fullScore})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final accent = AppScope.of(context).accent;
-    final ratio = fullScore <= 0 ? 0.0 : (score / fullScore).clamp(0.0, 1.0).toDouble();
+    final ratio = fullScore <= 0
+        ? 0.0
+        : (score / fullScore).clamp(0.0, 1.0).toDouble();
     final color = ratio >= 0.8
         ? accent.hex
         : ratio >= 0.6
-            ? C.blue
-            : ratio >= 0.4
-                ? C.amber
-                : C.red;
+        ? C.blue
+        : ratio >= 0.4
+        ? C.amber
+        : C.red;
     return SizedBox(
       width: 92,
       height: 92,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          CustomPaint(size: const Size(92, 92), painter: _RingPainter(ratio, color)),
+          CustomPaint(
+            size: const Size(92, 92),
+            painter: _RingPainter(ratio, color),
+          ),
           Container(
             width: 74,
             height: 74,
@@ -1297,9 +1777,15 @@ class ScoreRing extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(fmtScoreShort(score), style: ts(26, w: FontWeight.w700, color: C.strong, h: 1.1)),
+                Text(
+                  fmtScoreShort(score),
+                  style: ts(26, w: FontWeight.w700, color: C.strong, h: 1.1),
+                ),
                 const SizedBox(height: 2),
-                Text('/ ${fmtScoreShort(fullScore)}', style: ts(10.5, color: C.text2)),
+                Text(
+                  '/ ${fmtScoreShort(fullScore)}',
+                  style: ts(10.5, color: C.text2),
+                ),
               ],
             ),
           ),
@@ -1309,7 +1795,8 @@ class ScoreRing extends StatelessWidget {
   }
 }
 
-String fmtScoreShort(num v) => v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
+String fmtScoreShort(num v) =>
+    v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
 
 class _RingPainter extends CustomPainter {
   final double ratio;
@@ -1332,12 +1819,19 @@ class _RingPainter extends CustomPainter {
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.butt
         ..color = color;
-      canvas.drawArc(Rect.fromCircle(center: c, radius: r), -math.pi / 2, 2 * math.pi * ratio, false, fg);
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r),
+        -math.pi / 2,
+        2 * math.pi * ratio,
+        false,
+        fg,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => old.ratio != ratio || old.color != color;
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.ratio != ratio || old.color != color;
 }
 
 /* 提示徽标（标签） */
@@ -1345,7 +1839,8 @@ class ChipTag extends StatelessWidget {
   final String text;
   final bool amber;
   final bool green;
-  const ChipTag(this.text, {Key? key, this.amber = false, this.green = false}) : super(key: key);
+  const ChipTag(this.text, {Key? key, this.amber = false, this.green = false})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -1364,243 +1859,571 @@ class ChipTag extends StatelessWidget {
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(7)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(7),
+      ),
       child: Text(text, style: ts(11, color: color)),
     );
   }
 }
 
-/* 数学函数图像（模拟 Python 绘图） */
-class PlotSpec {
-  final double Function(double) fn;
-  final double xmin, xmax, ymin, ymax;
-  final List<List<dynamic>> marks;
-  const PlotSpec(this.fn, this.xmin, this.xmax, this.ymin, this.ymax, this.marks);
-}
+/* 数学函数图像：AI 输出的 PlotSpec → 原生 CustomPaint 直角坐标系 / 网格 / 曲线
+   + math_expressions 求值 + flutter_math_fork 排版公式；不依赖第三方图表库 */
+/// 函数图像纯文本说明（右上角角标兜底 / 无障碍标签）
+String plotInfo(String kind) => PlotSpec.tryParse(kind)?.info ?? '函数图像';
 
-final Map<String, PlotSpec> kPlots = {
-  'quad': PlotSpec((x) => x * x - 2 * x - 3, -2, 4, -5.2, 5.4, [
-    [-1.0, 0.0, '−1'],
-    [3.0, 0.0, '3'],
-    [1.0, -4.0, ''],
-  ]),
-  'cubic': PlotSpec((x) => x * x * x - 3 * x * x, -1.2, 3.5, -5.8, 5.8, [
-    [0.0, 0.0, 'O'],
-    [3.0, 0.0, '3'],
-    [2.0, -4.0, ''],
-  ]),
-};
-
-/// 函数图像信息（右上角角标 / 全屏查看器标题）
-String plotInfo(String kind) {
-  const caps = {
-    'cubic': 'Python 绘图 · y = x³ − 3x²',
-    'quad': 'Python 绘图 · y = x² − 2x − 3',
-  };
-  return caps[kind] ?? '函数图像';
-}
-
-class PlotView extends StatelessWidget {
-  final String kind;
-  /// 未处于 AppScope 下时（如全屏查看器）显式传入强调色
-  final Color? accentColor;
-  /// 全屏查看模式：不绘制卡片底与圆角，坐标轴和网格延伸铺满整个画布
-  final bool fullscreen;
-  const PlotView(this.kind, {Key? key, this.accentColor, this.fullscreen = false}) : super(key: key);
+/// 数学公式排版（flutter_math_fork）：解析失败时回退为纯文本说明
+class PlotFormula extends StatelessWidget {
+  final PlotSpec spec;
+  final double fontSize;
+  final Color color;
+  const PlotFormula(
+    this.spec, {
+    Key? key,
+    this.fontSize = 10.5,
+    this.color = Colors.white,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    final spec = kPlots[kind];
-    if (spec == null) return const SizedBox.shrink();
-    final accent = accentColor ?? AppScope.of(context).accent.hex;
-    final painter = _PlotPainter(spec, accent, fullscreen: fullscreen);
-    if (fullscreen) {
-      return SizedBox.expand(child: CustomPaint(painter: painter, size: Size.infinite));
-    }
-    return AspectRatio(
-      aspectRatio: 360 / 264,
-      child: CustomPaint(painter: painter, size: Size.infinite),
+    return Math.tex(
+      spec.latex,
+      mathStyle: MathStyle.text,
+      textStyle: TextStyle(
+        fontSize: fontSize,
+        color: color,
+        fontWeight: FontWeight.w500,
+        height: 1.25,
+      ),
+      onErrorFallback: (_) => Text(
+        spec.info,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: FontWeight.w500,
+          color: color,
+          height: 1.25,
+        ),
+      ),
     );
   }
 }
 
-class _PlotPainter extends CustomPainter {
-  final PlotSpec spec;
-  final Color accent;
+class PlotView extends StatelessWidget {
+  /// ChatMsg.plot：旧版 'quad'/'cubic' 或 AI 生成的 PlotSpec JSON
+  final String kind;
+
+  /// 未处于 AppScope 下时（如全屏查看器）显式传入强调色
+  final Color? accentColor;
+
+  /// 全屏查看模式：不绘制卡片底与圆角，坐标轴和网格延伸铺满整个画布
   final bool fullscreen;
-  final bool dark;
-  _PlotPainter(this.spec, this.accent, {this.fullscreen = false}) : dark = C.dark;
 
-  double _x(double x) => 18 + ((x - spec.xmin) / (spec.xmax - spec.xmin)) * (360 - 36);
-  double _y(double y) => 264 - 18 - ((y - spec.ymin) / (spec.ymax - spec.ymin)) * (264 - 36);
+  /// 全屏动态视口：当前可见的世界坐标范围（平移/缩放时由查看器实时更新）
+  final double? viewXmin, viewXmax, viewYmin, viewYmax;
+  const PlotView(
+    this.kind, {
+    Key? key,
+    this.accentColor,
+    this.fullscreen = false,
+    this.viewXmin,
+    this.viewXmax,
+    this.viewYmin,
+    this.viewYmax,
+  }) : super(key: key);
 
-  void _txt(Canvas canvas, String s, double x, double y, {double size = 10, Color? color, bool bold = false, bool end = false}) {
-    final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(fontSize: size, color: color ?? C.text4, fontWeight: bold ? FontWeight.w600 : FontWeight.w400)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(end ? x - tp.width : x, y - tp.height * 0.85));
+  @override
+  Widget build(BuildContext context) {
+    final spec = PlotSpec.tryParse(kind);
+    if (spec == null || spec.curves.isEmpty) return const SizedBox.shrink();
+    final accent = accentColor ?? AppScope.of(context).accent.hex;
+    var xmin = fullscreen ? (viewXmin ?? spec.xmin) : spec.xmin;
+    var xmax = fullscreen ? (viewXmax ?? spec.xmax) : spec.xmax;
+    var ymin = fullscreen ? (viewYmin ?? spec.ymin) : spec.ymin;
+    var ymax = fullscreen ? (viewYmax ?? spec.ymax) : spec.ymax;
+    // 视口退化保护
+    if (!xmin.isFinite || !xmax.isFinite || xmax <= xmin) {
+      xmin = spec.xmin;
+      xmax = spec.xmax;
+    }
+    if (!ymin.isFinite || !ymax.isFinite || ymax <= ymin) {
+      ymin = spec.ymin;
+      ymax = spec.ymax;
+    }
+    Widget buildChart(double w, double h, bool full) {
+      var vxmin = xmin, vxmax = xmax, vymin = ymin, vymax = ymax;
+      // 卡片缩略图：x、y 必须使用相同的像素/世界单位比例，否则函数会被横向或纵向拉伸。
+      // 先按 x 范围铺满宽度，再确保关键点所在高度完整可见；只有高度不够时才缩小比例。
+      if (!full && w.isFinite && h.isFinite && w > 0 && h > 0) {
+        final cx = (xmin + xmax) / 2;
+        // 先按 x 范围铺满宽度；卡片宽高比随函数范围自适应，因此通常恰好完整展示 y 范围
+        var sc = w / (xmax - xmin);
+        var cy = (ymin + ymax) / 2;
+        final ys = spec.marks.map((m) => m.y).where((y) => y.isFinite).toList()
+          ..sort();
+        if (ys.isNotEmpty) {
+          var lo = ys.first, hi = ys.last;
+          final ySpan = ymax - ymin;
+          final pad = math.max((hi - lo) * 0.12, ySpan * 0.03);
+          lo -= pad;
+          hi += pad;
+          final visible = h / sc;
+          if (hi - lo > visible) {
+            // 范围过高、卡片被限制高度时：缩小比例保证关键点完整可见
+            sc = h / (hi - lo);
+            cy = (lo + hi) / 2;
+          } else {
+            final half = visible / 2;
+            final minCy = hi - half, maxCy = lo + half;
+            cy = cy.clamp(minCy, maxCy).toDouble();
+          }
+        }
+        final halfX = w / (2 * sc);
+        final halfY = h / (2 * sc);
+        vxmin = cx - halfX;
+        vxmax = cx + halfX;
+        vymin = cy - halfY;
+        vymax = cy + halfY;
+      }
+      return _PlotChart(
+        spec: spec,
+        accent: accent,
+        xmin: vxmin,
+        xmax: vxmax,
+        ymin: vymin,
+        ymax: vymax,
+        fullscreen: full,
+      );
+    }
+
+    if (fullscreen) {
+      return SizedBox.expand(
+        child: LayoutBuilder(
+          builder: (context, c) => buildChart(c.maxWidth, c.maxHeight, true),
+        ),
+      );
+    }
+    return AspectRatio(
+      aspectRatio: cardAspect(spec),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: LayoutBuilder(
+          builder: (context, c) => buildChart(c.maxWidth, c.maxHeight, false),
+        ),
+      ),
+    );
   }
 
-  /// 绘制函数曲线与关键点标记（坐标映射由调用方传入，卡片与全屏共用）
-  void _drawGraph(
-    Canvas canvas,
-    double Function(double) px,
-    double Function(double) py,
-    double xmin,
-    double xmax,
-    double ymin,
-    double ymax, {
-    int steps = 180,
-    Color dotFillColor = const Color(0xFF000000),
-    Color markLabelColor = const Color(0xFFC9C9D1),
-    double dotRadius = 3.4,
-    double labelScale = 1,
-    double labelSize = 10,
-  }) {
-    final path = Path();
-    var started = false;
-    for (var i = 0; i <= steps; i++) {
-      final x = xmin + (xmax - xmin) * i / steps;
-      final y = spec.fn(x);
-      if (y < ymin || y > ymax) {
-        started = false;
-        continue;
-      }
-      if (!started) {
-        path.moveTo(px(x), py(y));
-        started = true;
-      } else {
-        path.lineTo(px(x), py(y));
-      }
-    }
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = accent
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = fullscreen ? 2.8 : 2.4
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
+  /// 卡片宽高比跟随函数坐标范围，等比例绘制时不至于把图形挤成一小条；
+  /// 限制在 0.85~1.6 之间，避免过高或过扁影响聊天布局。
+  static double cardAspect(PlotSpec spec) {
+    final dx = spec.xmax - spec.xmin;
+    final dy = spec.ymax - spec.ymin;
+    if (!dx.isFinite || !dy.isFinite || dx <= 0 || dy <= 0) return 360 / 264;
+    return (dx / dy).clamp(0.85, 1.6).toDouble();
+  }
+}
+
+class _PlotChart extends StatelessWidget {
+  final PlotSpec spec;
+  final Color accent;
+  final double xmin, xmax, ymin, ymax;
+  final bool fullscreen;
+  const _PlotChart({
+    Key? key,
+    required this.spec,
+    required this.accent,
+    required this.xmin,
+    required this.xmax,
+    required this.ymin,
+    required this.ymax,
+    required this.fullscreen,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = fullscreen ? const Color(0xFF0A0A0C) : C.field;
+    return ColoredBox(
+      key: const ValueKey('plot-canvas'),
+      color: bg,
+      child: CustomPaint(
+        painter: PlotPainter(
+          spec: spec,
+          accent: accent,
+          xmin: xmin,
+          xmax: xmax,
+          ymin: ymin,
+          ymax: ymax,
+          fullscreen: fullscreen,
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+/// 原生函数图像画笔（CustomPaint + CustomPainter 零第三方依赖方案）：
+/// 坐标系、网格、坐标轴、函数曲线、关键点与标签全部由 Canvas / Path 直接绘制。
+/// 映射采用统一的「像素/世界单位」比例，x 与 y 严格 1:1，图像不会被拉伸。
+class PlotPainter extends CustomPainter {
+  final PlotSpec spec;
+  final Color accent;
+  final double xmin, xmax, ymin, ymax;
+  final bool fullscreen;
+  PlotPainter({
+    required this.spec,
+    required this.accent,
+    required this.xmin,
+    required this.xmax,
+    required this.ymin,
+    required this.ymax,
+    required this.fullscreen,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    if (w <= 0 || h <= 0) return;
+    if (!xmin.isFinite || !xmax.isFinite || !ymin.isFinite || !ymax.isFinite)
+      return;
+    if (xmax <= xmin || ymax <= ymin) return;
+
+    // 等比坐标：取 x、y 两个方向中较小的比例作为统一缩放，居中映射。
+    // 视口与画布宽高比一致时恰好铺满；不一致时也不会让函数变形。
+    final cx = (xmin + xmax) / 2;
+    final cy = (ymin + ymax) / 2;
+    final scale = math.min(w / (xmax - xmin), h / (ymax - ymin));
+    if (!scale.isFinite || scale <= 0) return;
+    double px(double x) => w / 2 + (x - cx) * scale;
+    double py(double y) => h / 2 - (y - cy) * scale;
+    double wx(double sx) => cx + (sx - w / 2) / scale;
+    double wy(double sy) => cy - (sy - h / 2) / scale;
+    final vxmin = wx(0), vxmax = wx(w), vymin = wy(h), vymax = wy(0);
+
+    final gridColor = fullscreen ? const Color(0x14FFFFFF) : C.fill2;
+    final axisColor = fullscreen ? const Color(0x66FFFFFF) : C.faint;
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+
+    // 1. 网格：横纵共用同一世界步长，既保证每格在屏幕上是正方形，
+    //    也保证 x 轴、y 轴每一格代表相同的数值（放大时按 1 → 0.5 → 0.2 … 切换）
+    final step = gridStepFor(scale, fullscreen: fullscreen);
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1
+      ..isAntiAlias = false;
+    _drawGrid(
+      canvas,
+      size,
+      vertical: true,
+      lo: vxmin,
+      hi: vxmax,
+      step: step,
+      at: px,
+      paint: gridPaint,
+    );
+    _drawGrid(
+      canvas,
+      size,
+      vertical: false,
+      lo: vymin,
+      hi: vymax,
+      step: step,
+      at: py,
+      paint: gridPaint,
     );
 
-    final dotFill = Paint()..color = dotFillColor;
-    final dotStroke = Paint()
+    // 2. 坐标轴（x 轴 / y 轴位于视口内时绘制）
+    final axisPaint = Paint()
+      ..color = axisColor
+      ..strokeWidth = fullscreen ? 1.5 : 1.4;
+    final hasXAxis = vymin <= 0 && vymax >= 0;
+    final hasYAxis = vxmin <= 0 && vxmax >= 0;
+    if (hasXAxis) {
+      final y0 = py(0);
+      canvas.drawLine(Offset(0, y0), Offset(w, y0), axisPaint);
+    }
+    if (hasYAxis) {
+      final x0 = px(0);
+      canvas.drawLine(Offset(x0, 0), Offset(x0, h), axisPaint);
+    }
+
+    // 3. 函数曲线：等距采样求值，渐近线 / 间断点 / 未定义处自动断开
+    final palette = [accent, C.amber, C.blue];
+    final steps = fullscreen ? 420 : 220;
+    final ySpan = vymax - vymin;
+    final jumpLimit = ySpan * 4;
+    final yLimit = math.max(vymin.abs(), vymax.abs()) * 50 + 100;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = fullscreen ? 2.8 : 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+    for (var ci = 0; ci < spec.curves.length; ci++) {
+      final curve = spec.curves[ci];
+      if (!curve.valid) continue;
+      stroke.color = palette[ci % palette.length];
+      final path = Path();
+      var started = false;
+      double? prevY;
+      for (var i = 0; i <= steps; i++) {
+        final x = vxmin + (vxmax - vxmin) * i / steps;
+        final y = curve.eval(x);
+        if (y == null || y.abs() > yLimit) {
+          started = false;
+          prevY = null;
+          continue;
+        }
+        if (prevY != null && (y - prevY).abs() > jumpLimit) {
+          started = false; // 跳变过大视为渐近线/间断点，另起一段
+        }
+        // 超出画布的 y 坐标夹紧，避免极端数值产生超大路径坐标
+        final dy = py(y).clamp(-2 * h, 3 * h).toDouble();
+        final dx = px(x);
+        if (!started) {
+          path.moveTo(dx, dy);
+          started = true;
+        } else {
+          path.lineTo(dx, dy);
+        }
+        prevY = y;
+      }
+      canvas.drawPath(path, stroke);
+    }
+
+    // 4. 坐标轴字母与关键点标注
+    final axisTextColor = fullscreen ? const Color(0xFFB8B8C0) : C.text4;
+    final labelColor = fullscreen ? const Color(0xFFC9C9D1) : C.soft;
+    final dotFill = fullscreen ? const Color(0xFF0A0A0C) : C.field;
+    final axisFont = fullscreen ? 13.0 : 10.0;
+    final markFont = fullscreen ? 13.0 : 10.0;
+    final labelScale = fullscreen ? 1.5 : 1.0;
+    final dotRadius = fullscreen ? 4.2 : 3.4;
+
+    if (hasXAxis) {
+      final y0 = py(0);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: spec.xlabel,
+          style: TextStyle(fontSize: axisFont, color: axisTextColor),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(w - tp.width - 8, y0 - tp.height - 4));
+    }
+    if (hasYAxis) {
+      final x0 = px(0);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: spec.ylabel,
+          style: TextStyle(fontSize: axisFont, color: axisTextColor),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final x = (x0 + 6).clamp(0.0, math.max(0.0, w - tp.width)).toDouble();
+      tp.paint(canvas, Offset(x, fullscreen ? 10 : 6));
+    }
+
+    // 4.5 坐标轴刻度值：每格标注一个数值，缩放时步长自动在 1 / 0.5 / 0.2 / 0.1 间切换
+    final tickColor = fullscreen ? const Color(0xFF8E8E99) : C.text3;
+    final tickFont = fullscreen ? 11.0 : 8.5;
+    final hasOriginMark = spec.marks.any(
+      (m) => m.label == 'O' && m.x.abs() < 1e-9 && m.y.abs() < 1e-9,
+    );
+    TextPainter tickLabel(String text) => TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: tickFont,
+          color: tickColor,
+          fontWeight: FontWeight.w500,
+          height: 1.0,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    // x 轴刻度：贴在 x 轴下方（靠近底边时改到上方），跳过 0，由原点标记或单独的 0 表示
+    if (hasXAxis) {
+      final y0 = py(0);
+      final below = y0 + 5 + tickFont <= h - 2;
+      final start = (vxmin / step).ceil();
+      final end = (vxmax / step).floor();
+      if (end - start <= 200) {
+        for (var i = start; i <= end; i++) {
+          if (i == 0) continue;
+          final tp = tickLabel(formatTick(i * step));
+          final left = px(i * step) - tp.width / 2;
+          final top = below ? y0 + 5 : y0 - 5 - tp.height;
+          if (left < 2 ||
+              left + tp.width > w - 2 ||
+              top < 2 ||
+              top + tp.height > h - 2) {
+            continue;
+          }
+          tp.paint(canvas, Offset(left, top));
+        }
+      }
+    }
+
+    // y 轴刻度：贴在 y 轴左侧右对齐（左侧放不下时改到轴右侧）
+    if (hasYAxis) {
+      final x0 = px(0);
+      final start = (vymin / step).ceil();
+      final end = (vymax / step).floor();
+      if (end - start <= 200) {
+        for (var j = start; j <= end; j++) {
+          if (j == 0) continue;
+          final tp = tickLabel(formatTick(j * step));
+          var left = x0 - 6 - tp.width;
+          if (left < 2) left = x0 + 6;
+          final top = py(j * step) - tp.height / 2;
+          if (left < 2 ||
+              left + tp.width > w - 2 ||
+              top < 2 ||
+              top + tp.height > h - 2) {
+            continue;
+          }
+          tp.paint(canvas, Offset(left, top));
+        }
+      }
+    }
+
+    // 原点数值：没有 O 标记时才补一个 0，避免与关键点标签重叠
+    if (hasXAxis && hasYAxis && !hasOriginMark) {
+      final tp = tickLabel('0');
+      final x = (px(0) - tp.width - 4)
+          .clamp(2.0, math.max(2.0, w - tp.width - 2))
+          .toDouble();
+      final y = (py(0) + 4)
+          .clamp(2.0, math.max(2.0, h - tp.height - 2))
+          .toDouble();
+      tp.paint(canvas, Offset(x, y));
+    }
+
+    final dotFillPaint = Paint()..color = dotFill;
+    final dotStrokePaint = Paint()
       ..color = accent
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
     for (final m in spec.marks) {
-      final mx = px((m[0] as num).toDouble()), my = py((m[1] as num).toDouble());
-      canvas.drawCircle(Offset(mx, my), dotRadius, dotFill);
-      canvas.drawCircle(Offset(mx, my), dotRadius, dotStroke);
-      final label = (m.length > 2 ? m[2] : '').toString();
-      if (label.isNotEmpty) {
-        final dx = (label == 'O' ? 6.0 : -3.0) * labelScale;
-        final dy = (label == 'O' ? 6.0 : -6.0) * labelScale;
-        _txt(canvas, label, mx + dx, my + dy, size: labelSize, color: markLabelColor, bold: true);
+      final mx = px(m.x), my = py(m.y);
+      if (mx < -dotRadius ||
+          mx > w + dotRadius ||
+          my < -dotRadius ||
+          my > h + dotRadius) {
+        continue;
+      }
+      canvas.drawCircle(Offset(mx, my), dotRadius, dotFillPaint);
+      canvas.drawCircle(Offset(mx, my), dotRadius, dotStrokePaint);
+      if (m.label.isEmpty) continue;
+      final tp = TextPainter(
+        text: TextSpan(
+          text: m.label,
+          style: TextStyle(
+            fontSize: markFont,
+            color: labelColor,
+            fontWeight: FontWeight.w600,
+            height: 1.1,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      Offset at;
+      if (m.label == 'O') {
+        at = Offset(mx + 6 * labelScale, my + 6 * labelScale);
+      } else {
+        at = Offset(mx - tp.width / 2, my - 6 * labelScale - tp.height);
+      }
+      tp.paint(canvas, at);
+    }
+
+    canvas.restore();
+  }
+
+  /// 在世界坐标 [lo, hi] 内按步长画网格线；线数过多时跳过，避免极端缩放卡顿
+  void _drawGrid(
+    Canvas canvas,
+    Size size, {
+    required bool vertical,
+    required double lo,
+    required double hi,
+    required double step,
+    required double Function(double) at,
+    required Paint paint,
+  }) {
+    if (!step.isFinite || step <= 0 || !lo.isFinite || !hi.isFinite) return;
+    var start = (lo / step).ceil();
+    var end = (hi / step).floor();
+    if (end - start > 200) return;
+    for (var i = start; i <= end; i++) {
+      final p = at(i * step);
+      if (!p.isFinite) continue;
+      if (vertical) {
+        canvas.drawLine(Offset(p, 0), Offset(p, size.height), paint);
+      } else {
+        canvas.drawLine(Offset(0, p), Offset(size.width, p), paint);
       }
     }
   }
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (fullscreen) {
-      _paintFullscreen(canvas, size);
-      return;
-    }
-    final sx = size.width / 360, sy = size.height / 264;
-    canvas.save();
-    canvas.scale(sx, sy);
-    final bg = RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 360, 264), const Radius.circular(12));
-    canvas.drawRRect(bg, Paint()..color = C.field);
-
-    final grid = Paint()
-      ..color = C.fill2
-      ..strokeWidth = 1;
-    for (var gx = spec.xmin.ceil(); gx <= spec.xmax.floor(); gx++) {
-      canvas.drawLine(Offset(_x(gx.toDouble()), _y(spec.ymin)), Offset(_x(gx.toDouble()), _y(spec.ymax)), grid);
-    }
-    for (var gy = spec.ymin.ceil(); gy <= spec.ymax.floor(); gy++) {
-      canvas.drawLine(Offset(_x(spec.xmin), _y(gy.toDouble())), Offset(_x(spec.xmax), _y(gy.toDouble())), grid);
-    }
-    final axis = Paint()
-      ..color = C.faint
-      ..strokeWidth = 1.4;
-    final y0 = _y(0), x0 = _x(0);
-    canvas.drawLine(Offset(_x(spec.xmin), y0), Offset(_x(spec.xmax), y0), axis);
-    canvas.drawLine(Offset(x0, _y(spec.ymin)), Offset(x0, _y(spec.ymax)), axis);
-    _txt(canvas, 'x', _x(spec.xmax) - 4, y0 - 6, end: true);
-    _txt(canvas, 'y', x0 + 6, _y(spec.ymax) + 4);
-
-    _drawGraph(
-      canvas,
-      _x,
-      _y,
-      spec.xmin,
-      spec.xmax,
-      spec.ymin,
-      spec.ymax,
-      dotFillColor: C.field,
-      markLabelColor: C.soft,
-    );
-    canvas.restore();
+  /// 依据「每世界单位的像素数」挑选统一网格步长（1 / 2 / 5 × 10ⁿ），
+  /// 让每格在屏幕上的边长落在目标像素附近；放大一倍时步长会逐级减半（1 → 0.5 → 0.2 …）。
+  static double gridStepFor(double scale, {required bool fullscreen}) {
+    if (!scale.isFinite || scale <= 0) return 1;
+    final targetPx = fullscreen ? 48.0 : 44.0;
+    final raw = targetPx / scale;
+    if (!raw.isFinite || raw <= 0) return 1;
+    final mag = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final norm = raw / mag;
+    final nice = norm <= 1
+        ? 1
+        : norm <= 2
+        ? 2
+        : norm <= 5
+        ? 5
+        : 10;
+    return nice * mag;
   }
 
-  /// 全屏查看：深色底上铺满坐标平面，原卡片范围居中并向外延伸出更多网格与坐标轴
-  void _paintFullscreen(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    if (w <= 0 || h <= 0) return;
-    final dx = spec.xmax - spec.xmin;
-    final dy = spec.ymax - spec.ymin;
-    // 保持横纵等比例，原卡片范围约占 65%，其余为卡片之外延伸出的坐标平面
-    final scale = math.min(w * 0.65 / dx, h * 0.65 / dy);
-    final cx = (spec.xmin + spec.xmax) / 2;
-    final cy = (spec.ymin + spec.ymax) / 2;
-    final xmin = cx - (w / scale) / 2;
-    final xmax = cx + (w / scale) / 2;
-    final ymin = cy - (h / scale) / 2;
-    final ymax = cy + (h / scale) / 2;
-    double mx(double x) => (x - xmin) * scale;
-    double my(double y) => h - (y - ymin) * scale;
-
-    final grid = Paint()
-      ..color = const Color(0x14FFFFFF)
-      ..strokeWidth = 1;
-    for (var gx = xmin.ceil(); gx <= xmax.floor(); gx++) {
-      canvas.drawLine(Offset(mx(gx.toDouble()), 0), Offset(mx(gx.toDouble()), h), grid);
+  /// 刻度数字格式化：去掉多余的尾随 0，极大 / 极小数用科学计数法
+  static String formatTick(double v) {
+    if (!v.isFinite) return '';
+    if (v == 0) return '0';
+    final a = v.abs();
+    if (a >= 1e7 || a < 1e-4) {
+      return v.toStringAsExponential(1).replaceFirst('.0e', 'e');
     }
-    for (var gy = ymin.ceil(); gy <= ymax.floor(); gy++) {
-      canvas.drawLine(Offset(0, my(gy.toDouble())), Offset(w, my(gy.toDouble())), grid);
+    String s;
+    if (a >= 100) {
+      s = v.toStringAsFixed(0);
+    } else if (a >= 10) {
+      s = v.toStringAsFixed(2);
+    } else if (a >= 1) {
+      s = v.toStringAsFixed(3);
+    } else {
+      s = v.toStringAsFixed(5);
     }
-    final axis = Paint()
-      ..color = const Color(0x66FFFFFF)
-      ..strokeWidth = 1.5;
-    final y0 = my(0), x0 = mx(0);
-    canvas.drawLine(Offset(0, y0), Offset(w, y0), axis);
-    canvas.drawLine(Offset(x0, 0), Offset(x0, h), axis);
-    _txt(canvas, 'x', w - 16, y0 - 8, size: 13, color: const Color(0xFFB8B8C0), end: true);
-    _txt(canvas, 'y', x0 + 8, 14, size: 13, color: const Color(0xFFB8B8C0));
-
-    _drawGraph(
-      canvas,
-      mx,
-      my,
-      xmin,
-      xmax,
-      ymin,
-      ymax,
-      steps: 320,
-      dotFillColor: const Color(0xFF0A0A0C),
-      markLabelColor: const Color(0xFFC9C9D1),
-      dotRadius: 4.2,
-      labelScale: 1.5,
-      labelSize: 13,
-    );
+    if (s.contains('.')) {
+      s = s.replaceFirst(RegExp(r'0+$'), '');
+      s = s.replaceFirst(RegExp(r'\.$'), '');
+    }
+    return s;
   }
 
   @override
-  bool shouldRepaint(covariant _PlotPainter old) =>
-      old.spec != spec || old.accent != accent || old.dark != dark || old.fullscreen != fullscreen;
+  bool shouldRepaint(covariant PlotPainter old) =>
+      old.spec != spec ||
+      old.accent != accent ||
+      old.xmin != xmin ||
+      old.xmax != xmax ||
+      old.ymin != ymin ||
+      old.ymax != ymax ||
+      old.fullscreen != fullscreen;
 }
 
 /* 空状态插画：猫耳机器人 */
@@ -1609,7 +2432,11 @@ class CatBotArt extends StatelessWidget {
   const CatBotArt({Key? key, this.size = 128}) : super(key: key);
   @override
   Widget build(BuildContext context) {
-    return SizedBox(width: size, height: size, child: CustomPaint(painter: _CatBotPainter()));
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _CatBotPainter()),
+    );
   }
 }
 
@@ -1621,26 +2448,48 @@ class _CatBotPainter extends CustomPainter {
     final dark = Paint()..color = const Color(0xFF2C2C31);
     // 耳朵
     canvas.drawPath(
-        Path()
-          ..moveTo(40, 54)
-          ..lineTo(40, 24)
-          ..lineTo(60, 38)
-          ..close(),
-        dark);
+      Path()
+        ..moveTo(40, 54)
+        ..lineTo(40, 24)
+        ..lineTo(60, 38)
+        ..close(),
+      dark,
+    );
     canvas.drawPath(
-        Path()
-          ..moveTo(88, 54)
-          ..lineTo(88, 24)
-          ..lineTo(68, 38)
-          ..close(),
-        dark);
+      Path()
+        ..moveTo(88, 54)
+        ..lineTo(88, 24)
+        ..lineTo(68, 38)
+        ..close(),
+      dark,
+    );
     // 头
-    canvas.drawCircle(const Offset(64, 72), 34, Paint()..color = const Color(0xFF26262A));
-    canvas.drawCircle(const Offset(64, 72), 22, Paint()..color = const Color(0xFF36363C));
+    canvas.drawCircle(
+      const Offset(64, 72),
+      34,
+      Paint()..color = const Color(0xFF26262A),
+    );
+    canvas.drawCircle(
+      const Offset(64, 72),
+      22,
+      Paint()..color = const Color(0xFF36363C),
+    );
     // 眼睛
     final eye = Paint()..color = const Color(0xFF101012);
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(52, 64, 6.5, 14), const Radius.circular(3.25)), eye);
-    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(69.5, 64, 6.5, 14), const Radius.circular(3.25)), eye);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(52, 64, 6.5, 14),
+        const Radius.circular(3.25),
+      ),
+      eye,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(69.5, 64, 6.5, 14),
+        const Radius.circular(3.25),
+      ),
+      eye,
+    );
     // 天线
     final ant = Paint()
       ..color = const Color(0xFF2C2C31)
@@ -1648,13 +2497,21 @@ class _CatBotPainter extends CustomPainter {
       ..strokeWidth = 4
       ..strokeCap = StrokeCap.round;
     canvas.drawPath(
-        Path()
-          ..moveTo(38, 44)
-          ..quadraticBezierTo(46, 22, 58, 18),
-        ant);
+      Path()
+        ..moveTo(38, 44)
+        ..quadraticBezierTo(46, 22, 58, 18),
+      ant,
+    );
     canvas.drawCircle(const Offset(64, 14), 5, dark);
     final tp = TextPainter(
-      text: const TextSpan(text: '?', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w700, color: Color(0xFF7C7C85))),
+      text: const TextSpan(
+        text: '?',
+        style: TextStyle(
+          fontSize: 8,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF7C7C85),
+        ),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(64 - tp.width / 2, 14 - tp.height / 2));
@@ -1675,7 +2532,7 @@ class InputErrorNote extends StatelessWidget {
     this.msg, {
     Key? key,
     this.onDismiss,
-    this.title = '无法辨认你上传的内容',
+    this.title = '无法辨认上传内容',
   }) : super(key: key);
 
   @override
@@ -1700,11 +2557,15 @@ class InputErrorNote extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title,
-                    style: ts(13, w: FontWeight.w700, color: C.redSoft)),
+                Text(
+                  title,
+                  style: ts(13, w: FontWeight.w700, color: C.redSoft),
+                ),
                 const SizedBox(height: 3),
-                Text(msg.isEmpty ? '请重新上传清晰的图片后再试。' : msg,
-                    style: ts(11.5, color: C.text2, h: 1.55)),
+                Text(
+                  msg.isEmpty ? '请重新上传清晰图片后重试。' : msg,
+                  style: ts(11.5, color: C.text2, h: 1.55),
+                ),
               ],
             ),
           ),
@@ -1725,4 +2586,132 @@ class InputErrorNote extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 浮动操作菜单项数据
+class FloatingMenuItem {
+  final String id;
+  final Key? key;
+  final String label;
+  final IconData icon;
+  final bool danger;
+
+  const FloatingMenuItem({
+    required this.id,
+    required this.label,
+    required this.icon,
+    this.key,
+    this.danger = false,
+  });
+}
+
+/// 长按弹出的浮动操作菜单：出现在触点附近，超出屏幕时自动收拢到可见范围内。
+/// 返回选中的菜单项 id；点击遮罩/取消返回 null。
+/// 消息长按菜单与侧边栏会话长按菜单共用此实现，避免两处重复维护。
+Future<String?> showFloatingMenu(
+  BuildContext context,
+  Offset globalPos,
+  List<FloatingMenuItem> items, {
+  Key? menuKey,
+  String barrierLabel = '操作菜单',
+}) {
+  final mq = MediaQuery.of(context);
+  const menuW = 186.0;
+  const itemH = 48.0;
+  final menuH = items.length * itemH + 12.0;
+  final safeTop = mq.padding.top;
+  final safeBottom = mq.padding.bottom;
+  final left = (globalPos.dx - menuW + 26)
+      .clamp(10.0, math.max(10.0, mq.size.width - menuW - 10))
+      .toDouble();
+  var top = globalPos.dy + 10;
+  if (top + menuH > mq.size.height - safeBottom - 10) {
+    top = globalPos.dy - menuH - 10;
+  }
+  top = top
+      .clamp(
+        safeTop + 8,
+        math.max(safeTop + 8, mq.size.height - safeBottom - menuH - 10),
+      )
+      .toDouble();
+  return trackModalRoute(
+    Navigator.of(context),
+    showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: barrierLabel,
+      barrierColor: const Color(0x1A000000),
+      transitionDuration: const Duration(milliseconds: 140),
+      pageBuilder: (ctx, a1, a2) {
+        return Stack(
+          children: [
+            Positioned(
+              left: left,
+              top: top,
+              width: menuW,
+              child: Material(
+                key: menuKey,
+                color: C.card,
+                elevation: 12,
+                shadowColor: const Color(0x40000000),
+                borderRadius: BorderRadius.circular(18),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final it in items)
+                        InkWell(
+                          key: it.key,
+                          onTap: () => Navigator.of(ctx).pop(it.id),
+                          child: SizedBox(
+                            height: itemH,
+                            child: Row(
+                              children: [
+                                const SizedBox(width: 18),
+                                Icon(
+                                  it.icon,
+                                  size: 20,
+                                  color: it.danger ? C.red : C.strong,
+                                ),
+                                const SizedBox(width: 15),
+                                Expanded(
+                                  child: Text(
+                                    it.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: ts(
+                                      15.5,
+                                      w: FontWeight.w500,
+                                      color: it.danger ? C.red : C.strong,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (ctx, a1, a2, child) {
+        final t = CurvedAnimation(parent: a1, curve: Curves.easeOutCubic);
+        return FadeTransition(
+          opacity: t,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1).animate(t),
+            alignment: Alignment.topRight,
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
 }

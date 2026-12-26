@@ -55,3 +55,7 @@ app.*.map.json
 /artifacts/
 /.tmp_shots/
 /.workbuddy/
+/.workbuddy-ai/
+
+# 云游二高已改为在线访问，旧的离线内置资源不再打包
+/assets/moyu/

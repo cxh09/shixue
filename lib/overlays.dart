@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,6 +9,8 @@ import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import 'engine.dart';
 import 'models.dart';
+import 'moyu_intro.dart';
+import 'moyu_page.dart';
 import 'state.dart';
 import 'dev.dart';
 import 'responsive.dart';
@@ -45,6 +48,7 @@ double easeDrawer(double t, {bool closing = false}) {
   if (closing) return 1.0 - kDrawerCloseCurve.transform(1.0 - x);
   return kDrawerOpenCurve.transform(x);
 }
+
 class DrawerOverlay extends StatefulWidget {
   final AppState app;
 
@@ -59,15 +63,75 @@ class DrawerOverlay extends StatefulWidget {
 }
 
 class _DrawerOverlayState extends State<DrawerOverlay> {
-  final TextEditingController _searchCtrl = TextEditingController();
+  final TextEditingController _searchCtrl = ImeTextController();
   String _query = '';
+  String _sig = '';
 
   AppState get app => widget.app;
+
+  /// 抽屉只在打开状态下关心内容变化；流式输出等高频通知不应让列表反复重建
+  String _sigOf() {
+    final b = StringBuffer()
+      ..write(app.drawerOpen)
+      ..write('|')
+      ..write(app.tab)
+      ..write('|')
+      ..write(_query)
+      ..write('|')
+      ..write(app.accent.hex.value)
+      ..write('|')
+      ..write(C.dark)
+      ..write('|')
+      ..write(app.settings.imeEnabled)
+      ..write('|')
+      ..write(app.currentAskId)
+      ..write('|')
+      ..write(app.currentId);
+    for (final s in app.askSessionList) {
+      b
+        ..write(s.id)
+        ..write(':')
+        // 置顶状态必须计入签名：当前会话置顶/取消置顶时排序不变，
+        // 若签名里没有它，抽屉会判定「内容没变」而不重建，列表里的
+        // 小图钉与排序就不会立刻更新。
+        ..write(s.pinned ? 'p' : '-')
+        ..write(':')
+        ..write(s.title.hashCode)
+        ..write(':')
+        ..write(s.preview.hashCode)
+        ..write(',');
+    }
+    b.write('|');
+    for (final h in app.history) {
+      b
+        ..write(h.id)
+        ..write(':')
+        ..write(h.kind)
+        ..write(':')
+        ..write(h.title.hashCode)
+        ..write(',');
+    }
+    return b.toString();
+  }
+
+  void _onApp() {
+    if (!mounted) return;
+    if (!app.drawerOpen && widget.anim.value <= 0) {
+      // 抽屉关闭时不扫描会话/记录列表，等打开时再计算
+      _sig = '';
+      return;
+    }
+    final next = _sigOf();
+    if (next == _sig) return;
+    _sig = next;
+    setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
     widget.anim.addListener(_onAnimTick);
+    widget.app.addListener(_onApp);
   }
 
   @override
@@ -76,6 +140,11 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
     if (old.anim != widget.anim) {
       old.anim.removeListener(_onAnimTick);
       widget.anim.addListener(_onAnimTick);
+    }
+    if (!identical(old.app, widget.app)) {
+      old.app.removeListener(_onApp);
+      widget.app.addListener(_onApp);
+      _sig = _sigOf();
     }
   }
 
@@ -90,6 +159,7 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
 
   @override
   void dispose() {
+    widget.app.removeListener(_onApp);
     widget.anim.removeListener(_onAnimTick);
     _searchCtrl.dispose();
     super.dispose();
@@ -106,9 +176,116 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
     setState(() => _query = '');
   }
 
+  /// 长按会话弹出浮动操作菜单：置顶 / 取消置顶、重命名、删除会话
+  Future<void> _showAskSessionActions(AskSession s, Offset globalPos) async {
+    final action = await showFloatingMenu(context, globalPos, [
+      FloatingMenuItem(
+        id: 'pin',
+        key: ValueKey('ask-session-pin-${s.id}'),
+        label: s.pinned ? '取消置顶' : '置顶',
+        icon: s.pinned ? LucideIcons.pinOff : LucideIcons.pin,
+      ),
+      FloatingMenuItem(
+        id: 'rename',
+        key: ValueKey('ask-session-rename-${s.id}'),
+        label: '重命名',
+        icon: LucideIcons.pencil,
+      ),
+      FloatingMenuItem(
+        id: 'delete',
+        key: ValueKey('ask-session-del-${s.id}'),
+        label: '删除会话',
+        icon: LucideIcons.trash2,
+        danger: true,
+      ),
+    ], menuKey: const ValueKey('drawer-action-menu'));
+    if (!mounted || action == null) return;
+    if (action == 'pin') {
+      app.toggleAskSessionPin(s.id);
+      return;
+    }
+    if (action == 'rename') {
+      await _showRenameAskDialog(s);
+      return;
+    }
+    if (action != 'delete') return;
+    final ok = await showAppConfirm(
+      context,
+      title: '删除会话？',
+      message: '「${s.title}」中的对话将被删除，且无法恢复。',
+      confirmLabel: '删除',
+    );
+    if (ok) app.deleteAskSession(s.id);
+  }
+
+  Future<void> _showRenameAskDialog(AskSession s) async {
+    final res = await trackModalRoute(
+      Navigator.of(context),
+      showGeneralDialog<String>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: '重命名会话',
+        barrierColor: const Color(0x80000000),
+        transitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (ctx, a1, a2) =>
+            _RenameSessionDialog(initial: s.title, accent: app.accent.hex),
+      ),
+    );
+    if (!mounted || res == null) return;
+    app.renameAskSession(s.id, res);
+  }
+
+  /// 长按批改记录弹出操作面板
+  Future<void> _showHistoryActions(HistoryEntry h) async {
+    final action = await _showActionSheet(
+      title: historyLabel(h),
+      actionKey: ValueKey('history-del-${h.id}'),
+      actionIcon: LucideIcons.trash2,
+      actionLabel: '删除记录',
+    );
+    if (!mounted || action != 'delete') return;
+    final ok = await showAppConfirm(
+      context,
+      title: '删除记录？',
+      message: '「${historyLabel(h)}」将从批改记录中移除，且无法恢复。',
+      confirmLabel: '删除',
+    );
+    if (ok) app.deleteHistory(h.id);
+  }
+
+  Future<String?> _showActionSheet({
+    required String title,
+    required Key actionKey,
+    required IconData actionIcon,
+    required String actionLabel,
+  }) {
+    return trackModalRoute(
+      Navigator.of(context),
+      showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: C.sheetBg,
+        barrierColor: const Color(0x80000000),
+        elevation: 0,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        builder: (ctx) => _DrawerActionSheet(
+          title: title,
+          actionKey: actionKey,
+          actionIcon: actionIcon,
+          actionLabel: actionLabel,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!app.drawerOpen && widget.anim.value <= 0) return const SizedBox.shrink();
+    if (!app.drawerOpen && widget.anim.value <= 0)
+      return const SizedBox.shrink();
+    _sig = _sigOf();
     final size = MediaQuery.of(context).size;
     final panelW = drawerPanelWidth(size.width);
     final topInset = MediaQuery.of(context).padding.top;
@@ -116,215 +293,279 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
     final accent = app.accent;
     final q = _query.trim().toLowerCase();
     final searching = q.isNotEmpty;
-    // 抽屉内容随所在 Tab 变化：答疑显示对话记录，批改显示批改记录
+    // 抽屉内容随所在 Tab 变化：答疑显示会话列表，批改显示批改记录
     final isAsk = app.tab == 'ask';
     final history = searching
         ? app.history
-            .where((h) => h.title.toLowerCase().contains(q) || historyLabel(h).toLowerCase().contains(q))
-            .toList()
+              .where(
+                (h) =>
+                    h.title.toLowerCase().contains(q) ||
+                    historyLabel(h).toLowerCase().contains(q),
+              )
+              .toList()
         : app.history;
-    final asks = searching
-        ? app.askRecords
-            .where((r) => r.question.toLowerCase().contains(q) || r.answer.toLowerCase().contains(q))
-            .toList()
-        : app.askRecords;
-    final sectionTitle = isAsk ? '对话记录' : '批改记录';
-    final badgeCount = isAsk ? asks.length : history.length;
+    final sessions = searching
+        ? app.askSessionList.where((s) => s.matches(q)).toList()
+        : app.askSessionList;
+    final sectionTitle = isAsk ? '会话' : '批改记录';
+    final badgeCount = isAsk ? sessions.length : history.length;
+    final askEmpty = isAsk && sessions.isEmpty;
 
     final panel = Container(
       key: const ValueKey('drawer-panel'),
       width: panelW,
       decoration: BoxDecoration(
         color: C.drawerBg,
-        boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 50, offset: Offset(24, 0))],
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x80000000),
+            blurRadius: 50,
+            offset: Offset(24, 0),
+          ),
+        ],
       ),
       child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.fromLTRB(14, topInset + 10, 14, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    /* 搜索栏 + 新建 */
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            height: 42,
-                            padding: const EdgeInsets.symmetric(horizontal: 13),
-                            decoration: BoxDecoration(color: C.fill, borderRadius: BorderRadius.circular(21)),
-                            child: Row(
-                              children: [
-                                Icon(LucideIcons.search, size: 20, color: C.text3),
-                                const SizedBox(width: 7),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _searchCtrl,
-                                    readOnly: app.settings.imeEnabled,
-                                    keyboardType: app.settings.imeEnabled
-                                        ? TextInputType.none
-                                        : null,
-                                    showCursor: app.settings.imeEnabled
-                                        ? true
-                                        : null,
-                                    contextMenuBuilder: app.settings.imeEnabled
-                                        ? (context, state) =>
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(14, topInset + 10, 14, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  /* 搜索栏 */
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(horizontal: 13),
+                          decoration: BoxDecoration(
+                            color: C.fill,
+                            borderRadius: BorderRadius.circular(21),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                LucideIcons.search,
+                                size: 20,
+                                color: C.text3,
+                              ),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchCtrl,
+                                  readOnly: app.settings.imeEnabled,
+                                  keyboardType: app.settings.imeEnabled
+                                      ? TextInputType.none
+                                      : null,
+                                  showCursor: app.settings.imeEnabled
+                                      ? true
+                                      : null,
+                                  contextMenuBuilder: app.settings.imeEnabled
+                                      ? (context, state) =>
                                             const SizedBox.shrink()
-                                        : null,
-                                    onChanged: (v) => setState(() => _query = v),
-                                    onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-                                    style: ts(14.5, color: C.text),
-                                    cursorColor: accent.hex,
-                                    cursorHeight: 18,
-                                    textAlignVertical: TextAlignVertical.center,
-                                    maxLines: 1,
-                                    textInputAction: TextInputAction.search,
-                                    decoration: InputDecoration(
-                                      isCollapsed: true,
-                                      border: InputBorder.none,
-                                      hintText: isAsk ? '搜索对话' : '搜索任务或题目',
-                                      hintStyle: ts(14.5, color: C.text3),
-                                    ),
+                                      : null,
+                                  onChanged: (v) => setState(() => _query = v),
+                                  onTapOutside: (_) => FocusManager
+                                      .instance
+                                      .primaryFocus
+                                      ?.unfocus(),
+                                  style: ts(14.5, color: C.text),
+                                  cursorColor: accent.hex,
+                                  cursorHeight: 18,
+                                  textAlignVertical: TextAlignVertical.center,
+                                  maxLines: 1,
+                                  textInputAction: TextInputAction.search,
+                                  decoration: InputDecoration(
+                                    isCollapsed: true,
+                                    border: InputBorder.none,
+                                    hintText: isAsk ? '搜索会话' : '搜索任务或题目',
+                                    hintStyle: ts(14.5, color: C.text3),
                                   ),
                                 ),
-                                if (_query.isNotEmpty)
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: _clearSearch,
-                                    child: Icon(LucideIcons.circleX, size: 17, color: C.text3),
+                              ),
+                              if (_query.isNotEmpty)
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _clearSearch,
+                                  child: Icon(
+                                    LucideIcons.circleX,
+                                    size: 17,
+                                    color: C.text3,
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
+                        ),
+                      ),
+                      // 答疑模式：搜索框右侧圆形「+」新对话按钮，替代原来的大胶囊按钮
+                      if (isAsk) ...[
+                        const SizedBox(width: 8),
+                        _NewSessionButton(
+                          onTap: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                            app.newAskSession();
+                            app.drawerOpen = false;
+                            app.touch();
+                          },
                         ),
                       ],
-                    ),
-
-                    if (!searching) ...[
-                      const SizedBox(height: 14),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Container(height: 1, color: C.line),
-                      ),
-                      _SecLabel(sectionTitle,
-                          badge: badgeCount == 0 ? null : '$badgeCount'),
                     ],
+                  ),
 
-                    if (searching && (isAsk ? asks.isEmpty : history.isEmpty))
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
-                        child: Center(
-                          child: Column(
-                            children: [
-                              Icon(LucideIcons.searchX, size: 34, color: C.faint),
-                              const SizedBox(height: 10),
-                              Text('没有找到相关记录', style: ts(13.5, color: C.text3)),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                    if (isAsk && asks.isEmpty && !searching)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 40),
-                        child: Center(
-                          child: Column(
-                            children: [
-                              Icon(LucideIcons.messageCircle, size: 34, color: C.faint),
-                              const SizedBox(height: 10),
-                              Text('还没有对话记录', style: ts(13.5, color: C.text3)),
-                              const SizedBox(height: 4),
-                              Text('在答疑中提问后会出现在这里',
-                                  style: ts(11.5, color: C.faint)),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                    if (isAsk)
-                      for (final r in asks)
-                        _NavRow(
-                          leading: _CircleIcon(
-                            icon: r.hasImage ? LucideIcons.image : LucideIcons.messageCircle,
-                          ),
-                          label: r.answer.isEmpty ? r.question : '${r.question} — ${r.answer}',
-                          active: app.ask.focusIndex == r.index && app.tab == 'ask',
-                          onTap: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                            app.openAskRecord(r.index);
-                          },
-                        )
-                    else
-                      for (final h in history)
-                        _NavRow(
-                          leading: _CircleIcon(
-                            icon: h.kind == 'exam' ? LucideIcons.scrollText : LucideIcons.messageCircle,
-                          ),
-                          label: historyLabel(h),
-                          active: app.currentId == h.id && app.correctView != 'idle' && app.tab == 'correct',
-                          onTap: () {
-                            _searchCtrl.clear();
-                            setState(() => _query = '');
-                            app.openHistoryItem(h);
-                          },
-                        ),
+                  if (!searching) ...[
+                    SizedBox(height: isAsk ? 12 : 14),
+                    _SecLabel(
+                      sectionTitle,
+                      badge: badgeCount == 0 ? null : '$badgeCount',
+                    ),
                   ],
-                ),
-              ),
-            ),
-            /* 底部用户条（固定，不随列表滚动） */
-            Container(
-              padding: EdgeInsets.fromLTRB(14, 8, 6, 8 + bottomInset),
-              decoration: BoxDecoration(
-                color: C.drawerBg,
-                border: Border(top: BorderSide(color: C.line)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => app.openSheet('profile'),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 30,
-                            height: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: app.accent.hex, shape: BoxShape.circle),
-                            child: Text(
-                              app.profile.avatarChar,
-                              style: ts(13, w: FontWeight.w700, color: Colors.white).copyWith(fontFamily: 'serif'),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              app.profile.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ts(14.5, w: FontWeight.w600, color: C.strong),
-                            ),
-                          ),
-                          Icon(LucideIcons.chevronUp, size: 16, color: C.text3),
-                          const SizedBox(width: 6),
-                        ],
+
+                  if (searching && (isAsk ? sessions.isEmpty : history.isEmpty))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Icon(LucideIcons.searchX, size: 34, color: C.faint),
+                            const SizedBox(height: 10),
+                            Text('未找到相关记录', style: ts(13.5, color: C.text3)),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  _IconTap(
-                    icon: app.isDark ? LucideIcons.sun : LucideIcons.moon,
-                    tooltip: app.isDark ? '切换浅色' : '切换深色',
-                    onTap: () => app.setTheme(app.isDark ? 'light' : 'dark'),
-                  ),
-                  _IconTap(key: const ValueKey('drawer-scan'), icon: LucideIcons.scanLine, tooltip: '扫码', onTap: app.openScan),
+
+                  if (askEmpty && !searching)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: Column(
+                          children: [
+                            Icon(
+                              LucideIcons.messageCircle,
+                              size: 34,
+                              color: C.faint,
+                            ),
+                            const SizedBox(height: 10),
+                            Text('暂无会话', style: ts(13.5, color: C.text3)),
+                            const SizedBox(height: 4),
+                            Text(
+                              '在答疑中提问后将显示在这里',
+                              style: ts(11.5, color: C.faint),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  if (isAsk)
+                    for (final s in sessions)
+                      _NavRow(
+                        key: ValueKey('ask-session-${s.id}'),
+                        label: s.title,
+                        sub: s.preview,
+                        active: s.id == app.currentAskId && app.tab == 'ask',
+                        pinned: s.pinned,
+                        busy:
+                            s.id == app.currentAskId &&
+                            app.ask.asking &&
+                            app.tab == 'ask',
+                        onTap: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                          app.openAskSession(s.id);
+                        },
+                        onLongPressAt: (pos) => _showAskSessionActions(s, pos),
+                      )
+                  else
+                    for (final h in history)
+                      _NavRow(
+                        key: ValueKey('history-item-${h.id}'),
+                        label: historyLabel(h),
+                        active:
+                            app.currentId == h.id &&
+                            app.correctView != 'idle' &&
+                            app.tab == 'correct',
+                        onTap: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                          app.openHistoryItem(h);
+                        },
+                        onLongPress: () => _showHistoryActions(h),
+                      ),
                 ],
               ),
             ),
-          ],
+          ),
+          /* 底部用户条（固定，不随列表滚动） */
+          Container(
+            padding: EdgeInsets.fromLTRB(14, 8, 6, 8 + bottomInset),
+            decoration: BoxDecoration(
+              color: C.drawerBg,
+              border: Border(top: BorderSide(color: C.line)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => app.openSheet('profile'),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: app.accent.hex,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            app.profile.avatarChar,
+                            style: ts(
+                              13,
+                              w: FontWeight.w700,
+                              color: Colors.white,
+                            ).copyWith(fontFamily: 'serif'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            app.profile.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ts(
+                              14.5,
+                              w: FontWeight.w600,
+                              color: C.strong,
+                            ),
+                          ),
+                        ),
+                        Icon(LucideIcons.chevronUp, size: 16, color: C.text3),
+                        const SizedBox(width: 6),
+                      ],
+                    ),
+                  ),
+                ),
+                _IconTap(
+                  icon: app.isDark ? LucideIcons.sun : LucideIcons.moon,
+                  tooltip: app.isDark ? '切换浅色' : '切换深色',
+                  onTap: () => app.setTheme(app.isDark ? 'light' : 'dark'),
+                ),
+                _IconTap(
+                  key: const ValueKey('drawer-scan'),
+                  icon: LucideIcons.scanLine,
+                  tooltip: '扫码',
+                  onTap: app.openScan,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
 
@@ -336,8 +577,9 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
           final v = widget.anim.value.clamp(0.0, 1.0);
           if (!app.drawerOpen && v <= 0) return const SizedBox.shrink();
           // 页面蒙层：深色底用淡白提亮（豆包同款“雾面”退后感），浅色底用淡黑压暗
-          final wash = (app.isDark ? Colors.white : Colors.black)
-              .withOpacity((app.isDark ? 0.12 : 0.10) * v);
+          final wash = (app.isDark ? Colors.white : Colors.black).withOpacity(
+            (app.isDark ? 0.12 : 0.10) * v,
+          );
           return Stack(
             children: [
               Positioned.fill(
@@ -366,39 +608,105 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
 }
 
 class _NavRow extends StatelessWidget {
-  final Widget leading;
   final String label;
+  final String? sub;
   final bool active;
-  final VoidCallback onTap;
 
-  const _NavRow({Key? key, required this.leading, required this.label, required this.active, required this.onTap})
-      : super(key: key);
+  /// 置顶会话在标题前显示小图钉
+  final bool pinned;
+
+  /// 当前会话正在生成回复：右侧显示一个小转圈（参考任务列表进行中状态）
+  final bool busy;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  /// 需要按触点位置弹出浮动菜单时使用（与 onLongPress 二选一）
+  final void Function(Offset globalPosition)? onLongPressAt;
+
+  const _NavRow({
+    Key? key,
+    required this.label,
+    required this.active,
+    required this.onTap,
+    this.sub,
+    this.pinned = false,
+    this.busy = false,
+    this.onLongPress,
+    this.onLongPressAt,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final accent = AppScope.read(context).accent;
+    final hasSub = sub != null && sub!.isNotEmpty;
+    final titleStyle = ts(
+      15,
+      w: active ? FontWeight.w700 : FontWeight.w600,
+      color: active ? C.strong : C.body,
+    );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      onLongPress: onLongPressAt == null ? onLongPress : null,
+      onLongPressStart: onLongPressAt == null
+          ? null
+          : (d) => onLongPressAt!(d.globalPosition),
+      onSecondaryTap: onLongPress,
       child: Container(
-        height: 52,
-        margin: const EdgeInsets.only(bottom: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        height: hasSub ? 62 : 50,
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           color: active ? C.fill2 : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
         ),
         child: Row(
           children: [
-            leading,
-            const SizedBox(width: 11),
             Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: ts(15.5, w: active ? FontWeight.w700 : FontWeight.w600, color: active ? C.strong : C.body),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      if (pinned) ...[
+                        Icon(LucideIcons.pin, size: 13, color: C.text3),
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: titleStyle,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (hasSub) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      sub!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(12.5, color: C.text3),
+                    ),
+                  ],
+                ],
               ),
             ),
+            if (busy) ...[
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  valueColor: AlwaysStoppedAnimation<Color>(accent.hex),
+                  backgroundColor: C.hairline,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -406,22 +714,263 @@ class _NavRow extends StatelessWidget {
   }
 }
 
-class _CircleIcon extends StatelessWidget {
-  final IconData icon;
-  const _CircleIcon({Key? key, required this.icon}) : super(key: key);
+/// 搜索框右侧的圆形「+」新建会话按钮
+class _NewSessionButton extends StatelessWidget {
+  final VoidCallback onTap;
+  const _NewSessionButton({Key? key, required this.onTap}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 34,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: C.round,
-        shape: BoxShape.circle,
-        border: Border.all(color: C.hairline),
+    return Tooltip(
+      message: '新建会话',
+      child: Semantics(
+        button: true,
+        label: '新建会话',
+        child: GestureDetector(
+          key: const ValueKey('drawer-new-session'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: C.card,
+              shape: BoxShape.circle,
+              border: Border.all(color: C.line),
+            ),
+            child: Center(
+              child: Icon(LucideIcons.plus, size: 22, color: C.strong),
+            ),
+          ),
+        ),
       ),
-      child: Icon(icon, size: 17, color: C.soft),
+    );
+  }
+}
+
+/// 重命名会话弹窗：自行持有输入控制器，避免在弹窗退场动画期间提前 dispose
+class _RenameSessionDialog extends StatefulWidget {
+  final String initial;
+  final Color accent;
+  const _RenameSessionDialog({
+    Key? key,
+    required this.initial,
+    required this.accent,
+  }) : super(key: key);
+
+  @override
+  State<_RenameSessionDialog> createState() => _RenameSessionDialogState();
+}
+
+class _RenameSessionDialogState extends State<_RenameSessionDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 内置键盘在 ImeHost 里直接压缩路由可用高度（c.maxHeight 变小），
+        // 系统键盘则通过 MediaQuery.viewInsets.bottom 体现；两者取较大值作为
+        // 底部遮挡高度，得到键盘上方真正的可见高度。
+        final screenH = mq.size.height;
+        final hiddenByParent = (screenH - constraints.maxHeight)
+            .clamp(0.0, screenH)
+            .toDouble();
+        final bottomCover = math.max(mq.viewInsets.bottom, hiddenByParent);
+        // 不设置人为最小高度：横屏小高度弹键盘时可见区可能不足 260，
+        // 否则会把弹窗中心压进键盘区域；高度不足时内部改为可滚动。
+        final visibleH = math.max(0.0, screenH - bottomCover);
+        // 真居中：按键盘上方可见区域正中心（键盘收起时即屏幕正中心）
+        return Align(
+          alignment: Alignment.topCenter,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            height: visibleH,
+            width: double.infinity,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Material(
+                key: const ValueKey('ask-rename-dialog-card'),
+                color: C.card,
+                borderRadius: BorderRadius.circular(18),
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '重命名会话',
+                          style: ts(17, w: FontWeight.w700, color: C.strong),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          key: const ValueKey('ask-rename-input'),
+                          controller: _ctrl,
+                          autofocus: true,
+                          maxLength: 30,
+                          style: ts(15, color: C.text),
+                          decoration: InputDecoration(
+                            hintText: '输入会话名称',
+                            hintStyle: ts(15, color: C.text3),
+                            counterText: '',
+                            filled: true,
+                            fillColor: C.field,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: C.line),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: C.line),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(color: widget.accent),
+                            ),
+                          ),
+                          onSubmitted: (v) => Navigator.of(context).pop(v),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton(
+                              key: const ValueKey('ask-rename-cancel'),
+                              onPressed: () => Navigator.of(context).pop(),
+                              child: Text('取消', style: ts(14, color: C.text2)),
+                            ),
+                            const SizedBox(width: 4),
+                            TextButton(
+                              key: const ValueKey('ask-rename-ok'),
+                              onPressed: () =>
+                                  Navigator.of(context).pop(_ctrl.text),
+                              child: Text(
+                                '确定',
+                                style: ts(
+                                  14,
+                                  w: FontWeight.w600,
+                                  color: widget.accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 长按会话 / 批改记录后弹出的操作面板
+class _DrawerActionSheet extends StatelessWidget {
+  final String title;
+  final Key actionKey;
+  final IconData actionIcon;
+  final String actionLabel;
+
+  const _DrawerActionSheet({
+    Key? key,
+    required this.title,
+    required this.actionKey,
+    required this.actionIcon,
+    required this.actionLabel,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: C.line2,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(15.5, w: FontWeight.w700, color: C.strong),
+              ),
+            ),
+            const SizedBox(height: 12),
+            GestureDetector(
+              key: actionKey,
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).pop('delete'),
+              child: Container(
+                height: 52,
+                decoration: BoxDecoration(
+                  color: C.fill,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(actionIcon, size: 18, color: C.red),
+                    const SizedBox(width: 8),
+                    Text(
+                      actionLabel,
+                      style: ts(15, w: FontWeight.w600, color: C.red),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            GestureDetector(
+              key: const ValueKey('session-action-cancel'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).pop(),
+              child: Container(
+                height: 48,
+                alignment: Alignment.center,
+                child: Text('取消', style: ts(14.5, color: C.text2)),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -434,15 +983,23 @@ class _SecLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       child: Row(
         children: [
-          Text(text, style: ts(12, color: C.text3)),
+          Text(
+            text,
+            style: ts(13, w: FontWeight.w600, color: C.text3),
+          ),
+          const SizedBox(width: 1),
+          Icon(LucideIcons.chevronDown, size: 14, color: C.text3),
           const Spacer(),
           if (badge != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-              decoration: BoxDecoration(color: C.fill2, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(
+                color: C.fill2,
+                borderRadius: BorderRadius.circular(8),
+              ),
               child: Text(badge!, style: ts(11, color: C.text3)),
             ),
         ],
@@ -455,8 +1012,12 @@ class _IconTap extends StatelessWidget {
   final IconData icon;
   final String? tooltip;
   final VoidCallback onTap;
-  final double size;
-  const _IconTap({Key? key, required this.icon, required this.onTap, this.tooltip, this.size = 23}) : super(key: key);
+  const _IconTap({
+    Key? key,
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -466,7 +1027,7 @@ class _IconTap extends StatelessWidget {
       child: SizedBox(
         width: 40,
         height: 40,
-        child: Icon(icon, size: size, color: C.text),
+        child: Icon(icon, size: 23, color: C.text),
       ),
     );
     if (tooltip == null) return btn;
@@ -488,9 +1049,11 @@ const Map<String, String> kSheetTitles = {
   'accent': '外观模式',
   'data': '数据备份',
   'device': '设备检测',
-  'profile': '编辑资料',
+  'profile': '个人资料',
   'more': '对话选项',
   'about': '关于软件',
+  'moyu': '摸鱼一刻',
+  'moyuIntro': '云游二高',
   'dev': '开发者选项',
   'devLogs': '请求日志',
   'devLog': '请求详情',
@@ -536,7 +1099,11 @@ class SheetPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 设置类子页面：订阅全局状态，保证页面内开关/选项修改后即时刷新
+    final app = AppScope.of(context);
     if (name == 'scan') return ScanPage(app);
+    if (name == 'moyuIntro') return MoyuIntroPage(app);
+    if (name == 'moyu') return MoyuPage(app);
     return Material(
       color: C.bg,
       child: SafeArea(
@@ -545,12 +1112,17 @@ class SheetPage extends StatelessWidget {
           child: Column(
             children: [
               MHead(
-                left: RoundBtn(icon: LucideIcons.chevronLeft, tooltip: '返回', onTap: app.goBack),
+                left: RoundBtn(
+                  icon: LucideIcons.chevronLeft,
+                  tooltip: '返回',
+                  onTap: app.goBack,
+                ),
                 title: kSheetTitles[name] ?? '',
               ),
               Expanded(
                 child: SingleChildScrollView(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -578,9 +1150,14 @@ class _Sec extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(title, style: ts(14, w: FontWeight.w700, color: C.strong)),
+          Text(
+            title,
+            style: ts(14, w: FontWeight.w700, color: C.strong),
+          ),
           const SizedBox(width: 8),
-          Expanded(child: Text(sub ?? '', style: ts(11.5, color: C.text3))),
+          Expanded(
+            child: Text(sub ?? '', style: ts(11.5, color: C.text3)),
+          ),
         ],
       ),
     );
@@ -601,7 +1178,10 @@ class _Field extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Text(label, style: ts(12.5, w: FontWeight.w600, color: C.soft)),
+            child: Text(
+              label,
+              style: ts(12.5, w: FontWeight.w600, color: C.soft),
+            ),
           ),
           child,
         ],
@@ -611,6 +1191,105 @@ class _Field extends StatelessWidget {
 }
 
 /* ---------- 模型接入 ---------- */
+
+/// 模型接入三步步骤条：① 填入信息 → ② 测试接口 → ③ 选模型并保存。
+/// 仅作流程引导，不强制顺序；已完成的步骤高亮打勾，当前步骤用强调色标出。
+class _SetupSteps extends StatelessWidget {
+  final bool filled; // ① 已填 Base URL 与 API Key
+  final bool tested; // ② 测试连接成功
+  final bool picked; // ③ 已选/填写模型
+  final Accent accent;
+  const _SetupSteps({
+    Key? key,
+    required this.filled,
+    required this.tested,
+    required this.picked,
+    required this.accent,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      ('1', '填入信息', filled),
+      ('2', '测试接口', tested),
+      ('3', '选模型保存', picked),
+    ];
+    // 当前所处步骤：第一个尚未完成的步骤
+    final active = !filled ? 0 : !tested ? 1 : 2;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      decoration: BoxDecoration(
+        color: C.fill,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: C.lineSoft),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            Expanded(
+              child: _stepItem(
+                items[i].$1,
+                items[i].$2,
+                done: items[i].$3,
+                current: i == active && !items[i].$3,
+                accent: accent,
+              ),
+            ),
+            if (i < items.length - 1)
+              Container(
+                width: 18,
+                height: 1,
+                color: items[i].$3 ? accent.a(0.55) : C.line,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _stepItem(
+    String num,
+    String label, {
+    required bool done,
+    required bool current,
+    required Accent accent,
+  }) {
+    final col = done || current ? accent.hex : C.text3;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: done
+                ? accent.a(0.18)
+                : (current ? accent.a(0.1) : C.fill2),
+            border: Border.all(
+              color: done || current ? accent.a(0.6) : C.line,
+            ),
+          ),
+          child: done
+              ? Icon(LucideIcons.check, size: 13, color: accent.hex)
+              : Text(
+                  num,
+                  style: ts(11, w: FontWeight.w700, color: col),
+                ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: ts(10.5, w: FontWeight.w600, color: col),
+        ),
+      ],
+    );
+  }
+}
+
 class _SettingsSheet extends StatefulWidget {
   final AppState app;
   const _SettingsSheet(this.app, {Key? key}) : super(key: key);
@@ -620,12 +1299,12 @@ class _SettingsSheet extends StatefulWidget {
 }
 
 class _SettingsSheetState extends State<_SettingsSheet> {
-  final _llmBase = TextEditingController();
-  final _llmKey = TextEditingController();
-  final _llmModel = TextEditingController();
-  final _llmVision = TextEditingController();
-  final _difyBase = TextEditingController();
-  final _difyKey = TextEditingController();
+  final _llmBase = ImeTextController();
+  final _llmKey = ImeTextController();
+  final _llmModel = ImeTextController();
+  final _llmVision = ImeTextController();
+  final _difyBase = ImeTextController();
+  final _difyKey = ImeTextController();
   bool _inited = false;
 
   @override
@@ -643,22 +1322,28 @@ class _SettingsSheetState extends State<_SettingsSheet> {
       _difyKey.text = draft.workflowKey;
       // 编辑期间只写入草稿，返回不生效；只有「保存设置」才写入正式配置
       _llmBase.addListener(() {
-        if (app.settingsDraft.llmBaseUrl != _llmBase.text) app.settingsDraft.llmBaseUrl = _llmBase.text;
+        if (app.settingsDraft.llmBaseUrl != _llmBase.text)
+          app.settingsDraft.llmBaseUrl = _llmBase.text;
       });
       _llmKey.addListener(() {
-        if (app.settingsDraft.llmKey != _llmKey.text) app.settingsDraft.llmKey = _llmKey.text;
+        if (app.settingsDraft.llmKey != _llmKey.text)
+          app.settingsDraft.llmKey = _llmKey.text;
       });
       _llmModel.addListener(() {
-        if (app.settingsDraft.llmModel != _llmModel.text) app.settingsDraft.llmModel = _llmModel.text;
+        if (app.settingsDraft.llmModel != _llmModel.text)
+          app.settingsDraft.llmModel = _llmModel.text;
       });
       _llmVision.addListener(() {
-        if (app.settingsDraft.llmVisionModel != _llmVision.text) app.settingsDraft.llmVisionModel = _llmVision.text;
+        if (app.settingsDraft.llmVisionModel != _llmVision.text)
+          app.settingsDraft.llmVisionModel = _llmVision.text;
       });
       _difyBase.addListener(() {
-        if (app.settingsDraft.baseUrl != _difyBase.text) app.settingsDraft.baseUrl = _difyBase.text;
+        if (app.settingsDraft.baseUrl != _difyBase.text)
+          app.settingsDraft.baseUrl = _difyBase.text;
       });
       _difyKey.addListener(() {
-        if (app.settingsDraft.workflowKey != _difyKey.text) app.settingsDraft.workflowKey = _difyKey.text;
+        if (app.settingsDraft.workflowKey != _difyKey.text)
+          app.settingsDraft.workflowKey = _difyKey.text;
       });
     } else {
       _sync(_llmBase, draft.llmBaseUrl);
@@ -672,7 +1357,10 @@ class _SettingsSheetState extends State<_SettingsSheet> {
 
   void _sync(TextEditingController c, String v) {
     if (c.text != v) {
-      c.value = TextEditingValue(text: v, selection: TextSelection.collapsed(offset: v.length));
+      c.value = TextEditingValue(
+        text: v,
+        selection: TextSelection.collapsed(offset: v.length),
+      );
     }
   }
 
@@ -695,6 +1383,14 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (s.mode == 'llm')
+          _SetupSteps(
+            filled:
+                s.llmBaseUrl.trim().isNotEmpty && s.llmKey.trim().isNotEmpty,
+            tested: app.llmTest.ok == true,
+            picked: s.llmModel.trim().isNotEmpty,
+            accent: accent,
+          ),
         _Field(
           '运行模式',
           ButtonStrip(
@@ -713,14 +1409,21 @@ class _SettingsSheetState extends State<_SettingsSheet> {
           ),
         ),
         if (s.mode == 'llm') ...[
-          _Field('API Base URL（兼容 OpenAI）', MInput(controller: _llmBase, hint: 'https://api.deepseek.com/v1')),
-          _Field('API Key', MInput(controller: _llmKey, password: true, hint: 'sk-…')),
+          _Field(
+            'API Base URL（兼容 OpenAI）',
+            MInput(controller: _llmBase, hint: 'https://api.deepseek.com/v1'),
+          ),
+          _Field('API Key', MInput(controller: _llmKey, hint: 'sk-…')),
           _Field(
             '文本模型',
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                MInput(controller: _llmModel, hint: 'deepseek-flash / deepseek-chat / gpt-4o-mini / qwen-plus'),
+                MInput(
+                  controller: _llmModel,
+                  hint:
+                      'deepseek-flash / deepseek-chat / gpt-4o-mini / qwen-plus',
+                ),
                 if (app.llmTest.models.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 9),
@@ -733,10 +1436,21 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                           onTap: () => app.pickModel(id),
                           borderRadius: BorderRadius.circular(6),
                           color: on ? accent.a(0.1) : C.lineSoft,
-                          side: BorderSide(color: on ? accent.a(0.5) : Colors.transparent),
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                          child: Text(id,
-                              style: ts(10.5, w: FontWeight.w600, color: on ? accent.hex : C.soft)),
+                          side: BorderSide(
+                            color: on ? accent.a(0.5) : Colors.transparent,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            id,
+                            style: ts(
+                              10.5,
+                              w: FontWeight.w600,
+                              color: on ? accent.hex : C.soft,
+                            ),
+                          ),
                         );
                       }).toList(),
                     ),
@@ -746,7 +1460,38 @@ class _SettingsSheetState extends State<_SettingsSheet> {
           ),
           _Field(
             '视觉模型（选填）',
-            MInput(controller: _llmVision, hint: '留空时默认使用文本模型识别图片，例如 gpt-4o-mini'),
+            MInput(
+              controller: _llmVision,
+              hint: '留空时默认使用文本模型识别图片，例如 gpt-4o-mini',
+            ),
+          ),
+          _Field(
+            '深度思考',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ButtonStrip(
+                  key: const ValueKey('llm-thinking'),
+                  options: const [MapEntry('关闭', 'off'), MapEntry('开启', 'on')],
+                  value: s.llmThinking ? 'on' : 'off',
+                  ripple: true,
+                  onChanged: (v) {
+                    final on = v == 'on';
+                    if (on != s.llmThinking) {
+                      s.llmThinking = on;
+                      app.touch();
+                    }
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 7, left: 2, right: 2),
+                  child: Text(
+                    '开启后支持思考模式的模型（如 DeepSeek 的 deepseek-flash / deepseek-reasoner）会先推理再作答，答疑与讲题页可实时查看思考过程；关闭后直接作答，响应更快',
+                    style: ts(11, color: C.text3, h: 1.5),
+                  ),
+                ),
+              ],
+            ),
           ),
           _Field(
             '联网搜索',
@@ -755,10 +1500,7 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               children: [
                 ButtonStrip(
                   key: const ValueKey('llm-web-search'),
-                  options: const [
-                    MapEntry('关闭', 'off'),
-                    MapEntry('开启', 'on'),
-                  ],
+                  options: const [MapEntry('关闭', 'off'), MapEntry('开启', 'on')],
                   value: s.llmWebSearch ? 'on' : 'off',
                   ripple: true,
                   onChanged: (v) {
@@ -792,8 +1534,10 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                   child: Container(
                     height: 42,
                     alignment: Alignment.center,
-                    child: Text(app.llmTest.loading ? '正在测试…' : '测试连接并拉取模型',
-                        style: ts(13.5, w: FontWeight.w600, color: accent.hex)),
+                    child: Text(
+                      app.llmTest.loading ? '正在测试…' : '测试连接并拉取模型',
+                      style: ts(13.5, w: FontWeight.w600, color: accent.hex),
+                    ),
                   ),
                 ),
                 if (app.llmTest.message.isNotEmpty)
@@ -801,11 +1545,13 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                     padding: const EdgeInsets.only(top: 8, left: 2, right: 2),
                     child: Text(
                       app.llmTest.message,
-                      style: ts(12,
-                          h: 1.6,
-                          color: app.llmTest.ok == true
-                              ? accent.soft
-                              : (app.llmTest.ok == false ? C.redSoft : C.text2)),
+                      style: ts(
+                        12,
+                        h: 1.6,
+                        color: app.llmTest.ok == true
+                            ? accent.soft
+                            : (app.llmTest.ok == false ? C.redSoft : C.text2),
+                      ),
                     ),
                   ),
               ],
@@ -827,8 +1573,18 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               style: ts(11.5, color: C.text2, h: 1.55),
             ),
           ),
-          _Field('Dify API Base', MInput(controller: _difyBase, hint: 'https://api.dify.ai/v1')),
-          _Field('Workflow App Key（单题批改）', MInput(controller: _difyKey, password: true, hint: 'app-xxxxxxxxxxxxxxxx')),
+          _Field(
+            'Dify API Base',
+            MInput(controller: _difyBase, hint: 'https://api.dify.ai/v1'),
+          ),
+          _Field(
+            'Workflow App Key（单题批改）',
+            MInput(
+              controller: _difyKey,
+              password: true,
+              hint: 'app-xxxxxxxxxxxxxxxx',
+            ),
+          ),
           _Field(
             'Workflow 输入 / 输出约定',
             Column(
@@ -836,7 +1592,10 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               children: [
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
                   decoration: BoxDecoration(
                     color: C.field,
                     borderRadius: BorderRadius.circular(12),
@@ -844,7 +1603,11 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                   ),
                   child: Text(
                     kContractText,
-                    style: ts(10.5, color: C.codeText, h: 1.65).copyWith(fontFamily: 'monospace'),
+                    style: ts(
+                      10.5,
+                      color: C.codeText,
+                      h: 1.65,
+                    ).copyWith(fontFamily: 'monospace'),
                   ),
                 ),
               ],
@@ -892,7 +1655,7 @@ class _ProductsSheet extends StatelessWidget {
           icon: LucideIcons.calendarCheck,
           colors: const [Color(0xFF14D7A1), Color(0xFF079E78)],
           title: '每日一题',
-          sub: '按 Memory 推荐的 3 道题',
+          sub: '依据记忆记录推荐的 3 道题',
           onTap: () {
             app.closeSheet();
             app.dailySub = 'rec';
@@ -904,9 +1667,15 @@ class _ProductsSheet extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 22),
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: C.fill, borderRadius: BorderRadius.circular(14)),
-            child: Text('暂无批改记录，完成一次批改后将自动保存在此处',
-                textAlign: TextAlign.center, style: ts(12.5, color: C.text3, h: 1.7)),
+            decoration: BoxDecoration(
+              color: C.fill,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              '暂无批改记录，完成批改后将自动保存',
+              textAlign: TextAlign.center,
+              style: ts(12.5, color: C.text3, h: 1.7),
+            ),
           )
         else
           for (final h in app.history.take(12))
@@ -943,45 +1712,74 @@ class _ProductsSheet extends StatelessWidget {
                             borderRadius: BorderRadius.circular(12),
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Row(
-                                children: [
-                                  Container(
-                                    width: 34,
-                                    height: 34,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(10),
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: h.kind == 'single'
-                                            ? const [Color(0xFF8062FF), Color(0xFF5A3FE0)]
-                                            : const [Color(0xFF538FFF), Color(0xFF2C63DB)],
-                                      ),
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: h.kind == 'single'
+                                          ? const [
+                                              Color(0xFF8062FF),
+                                              Color(0xFF5A3FE0),
+                                            ]
+                                          : const [
+                                              Color(0xFF538FFF),
+                                              Color(0xFF2C63DB),
+                                            ],
                                     ),
-                                    child: Icon(h.kind == 'single' ? LucideIcons.fileText : LucideIcons.clipboardList,
-                                        size: 18, color: Colors.white),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(h.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: ts(14, w: FontWeight.w600, color: C.text)),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          '${app.fmtTime(h.time)} · ${h.kind == 'single' ? '单题' : '整卷'}${h.originKind == null ? '' : ' · 来源：${h.originKind == 'similar' ? '相似题' : h.originKind == 'weak' ? '薄弱点' : '每日一题'}'} · ${fmtScoreShort(num.tryParse('${h.report['score']}') ?? 0)}/${fmtScoreShort(num.tryParse('${h.report['fullScore']}') ?? 0)} 分',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: ts(11, color: C.text2),
+                                  child: Icon(
+                                    h.kind == 'single'
+                                        ? LucideIcons.fileText
+                                        : LucideIcons.clipboardList,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        h.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: ts(
+                                          14,
+                                          w: FontWeight.w600,
+                                          color: C.text,
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${app.fmtTime(h.time)} · ${h.kind == 'single' ? '单题' : '整卷'}${h.originKind == null ? '' : ' · 来源：${h.originKind == 'similar'
+                                                  ? '相似题'
+                                                  : h.originKind == 'weak'
+                                                  ? '薄弱点'
+                                                  : '每日一题'}'} · ${fmtScoreShort(num.tryParse('${h.report['score']}') ?? 0)}/${fmtScoreShort(num.tryParse('${h.report['fullScore']}') ?? 0)} 分',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: ts(11, color: C.text2),
+                                      ),
+                                    ],
                                   ),
-                                  Icon(LucideIcons.chevronRight, size: 16, color: C.text3),
-                                ],
-                              ),
+                                ),
+                                Icon(
+                                  LucideIcons.chevronRight,
+                                  size: 16,
+                                  color: C.text3,
+                                ),
+                              ],
                             ),
                           ),
+                        ),
                       ],
                     ),
                   ),
@@ -1014,7 +1812,11 @@ class _ProductsSheet extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
             ),
             child: Icon(icon, size: 22, color: Colors.white),
           ),
@@ -1023,7 +1825,10 @@ class _ProductsSheet extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: ts(15.5, w: FontWeight.w600, color: C.text)),
+                Text(
+                  title,
+                  style: ts(15.5, w: FontWeight.w600, color: C.text),
+                ),
                 const SizedBox(height: 3),
                 Text(sub, style: ts(12, color: C.text2)),
               ],
@@ -1119,9 +1924,15 @@ class _ThemeOpt extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: C.hairline),
-                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: colors,
+                  ),
                 ),
-                child: Center(child: Icon(icon, size: 16, color: on ? accent.hex : C.text3)),
+                child: Center(
+                  child: Icon(icon, size: 16, color: on ? accent.hex : C.text3),
+                ),
               ),
               const Spacer(),
               if (on)
@@ -1131,7 +1942,14 @@ class _ThemeOpt extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(label, style: ts(14.5, w: FontWeight.w700, color: on ? accent.hex : C.text)),
+          Text(
+            label,
+            style: ts(
+              14.5,
+              w: FontWeight.w700,
+              color: on ? accent.hex : C.text,
+            ),
+          ),
         ],
       ),
     );
@@ -1151,11 +1969,17 @@ class _DataSheet extends StatelessWidget {
         Container(
           margin: const EdgeInsets.only(bottom: 13),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          decoration: BoxDecoration(color: C.fill, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(
+            color: C.fill,
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Column(
             children: [
               _kvRow('本地占用', '${app.statsKb} KB'),
-              _kvRow('批改记录', '${app.history.length} 条 · ${app.memory.weak.length} 个薄弱点'),
+              _kvRow(
+                '批改记录',
+                '${app.history.length} 条 · ${app.memory.weak.length} 个薄弱点',
+              ),
               _kvRow('学习 Memory', '${app.memory.checked} 题'),
               _kvRow('连续学习', '${app.memory.days} 天'),
             ],
@@ -1164,7 +1988,7 @@ class _DataSheet extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
-            '备份不含 API Key；导入时保留本机已填的 Key，不会覆盖。',
+            '备份不包含 API Key；导入时保留本机已填写的 Key。',
             style: ts(11, color: C.text3, h: 1.5),
           ),
         ),
@@ -1211,7 +2035,11 @@ Widget _kvRow(String k, String v) {
         Text(k, style: ts(12.5, color: C.text2)),
         const SizedBox(width: 12),
         Expanded(
-          child: Text(v, textAlign: TextAlign.right, style: ts(12.5, w: FontWeight.w600, color: C.body, h: 1.5)),
+          child: Text(
+            v,
+            textAlign: TextAlign.right,
+            style: ts(12.5, w: FontWeight.w600, color: C.body, h: 1.5),
+          ),
         ),
       ],
     ),
@@ -1242,7 +2070,9 @@ class _SheetBtn extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       color: danger && armed ? const Color(0x1FFF5E57) : C.card,
-      side: BorderSide(color: danger && armed ? const Color(0x8CFF5E57) : C.lineSoft),
+      side: BorderSide(
+        color: danger && armed ? const Color(0x8CFF5E57) : C.lineSoft,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
         children: [
@@ -1252,10 +2082,20 @@ class _SheetBtn extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: ts(14, w: FontWeight.w600, color: danger ? C.redSoft : C.text)),
+                Text(
+                  title,
+                  style: ts(
+                    14,
+                    w: FontWeight.w600,
+                    color: danger ? C.redSoft : C.text,
+                  ),
+                ),
                 if (sub.isNotEmpty) ...[
                   const SizedBox(height: 3),
-                  Text(sub, style: ts(11.5, color: danger ? C.redSoft : C.text4)),
+                  Text(
+                    sub,
+                    style: ts(11.5, color: danger ? C.redSoft : C.text4),
+                  ),
                 ],
               ],
             ),
@@ -1282,7 +2122,10 @@ class _DeviceSheet extends StatelessWidget {
         Container(
           margin: const EdgeInsets.only(bottom: 13),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          decoration: BoxDecoration(color: C.fill, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(
+            color: C.fill,
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Column(
             children: [
               _kvRow('平台 / 语言', d.platform),
@@ -1300,7 +2143,9 @@ class _DeviceSheet extends StatelessWidget {
               for (var i = 0; i < d.caps.length; i++) ...[
                 if (i > 0) const Divider1(),
                 ListRow(
-                  icon: d.caps[i].ok ? LucideIcons.check : LucideIcons.circleAlert,
+                  icon: d.caps[i].ok
+                      ? LucideIcons.check
+                      : LucideIcons.circleAlert,
                   title: d.caps[i].name,
                   value: d.caps[i].detail,
                   valueColor: d.caps[i].ok ? accent.soft : C.redSoft,
@@ -1312,14 +2157,21 @@ class _DeviceSheet extends StatelessWidget {
         if (d.ua.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(2, 4, 2, 6),
-            child: Text(d.ua, style: ts(10, color: C.faint, h: 1.6).copyWith(fontFamily: 'monospace')),
+            child: Text(
+              d.ua,
+              style: ts(
+                10,
+                color: C.faint,
+                h: 1.6,
+              ).copyWith(fontFamily: 'monospace'),
+            ),
           ),
       ],
     );
   }
 }
 
-/* ---------- 编辑资料 ---------- */
+/* ---------- 个人资料 ---------- */
 class _ProfileSheet extends StatefulWidget {
   final AppState app;
   const _ProfileSheet(this.app, {Key? key}) : super(key: key);
@@ -1329,9 +2181,7 @@ class _ProfileSheet extends StatefulWidget {
 }
 
 class _ProfileSheetState extends State<_ProfileSheet> {
-  final _name = TextEditingController();
-  final _grade = TextEditingController();
-  final _goal = TextEditingController();
+  final _name = ImeTextController();
   bool _inited = false;
 
   @override
@@ -1341,19 +2191,13 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     if (!_inited) {
       _inited = true;
       _name.text = app.profileDraft.name;
-      _grade.text = app.profileDraft.grade;
-      _goal.text = app.profileDraft.goal;
       _name.addListener(() => app.profileDraft.name = _name.text);
-      _grade.addListener(() => app.profileDraft.grade = _grade.text);
-      _goal.addListener(() => app.profileDraft.goal = _goal.text);
     }
   }
 
   @override
   void dispose() {
     _name.dispose();
-    _grade.dispose();
-    _goal.dispose();
     super.dispose();
   }
 
@@ -1363,11 +2207,9 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Field('昵称', MInput(controller: _name, maxLength: 16, hint: '请输入你的称呼')),
-        _Field('年级 / 身份', MInput(controller: _grade, maxLength: 20, hint: '高三 · 2027 届')),
-        _Field('学习目标（选填）', MInput(controller: _goal, maxLength: 24, hint: '例如：数学冲刺 120+')),
+        _Field('用户名', MInput(controller: _name, maxLength: 16, hint: '请输入用户名')),
         const SizedBox(height: 2),
-        CtaBtn('保存资料', onTap: app.saveProfile),
+        CtaBtn('保存', onTap: app.saveProfile),
       ],
     );
   }
@@ -1388,13 +2230,33 @@ class _MoreSheet extends StatelessWidget {
           margin: EdgeInsets.zero,
           child: Column(
             children: [
-              ListRow(icon: LucideIcons.copy, title: '复制整段对话', trailing: LucideIcons.chevronRight, onTap: app.copyAskAll),
+              ListRow(
+                icon: LucideIcons.copy,
+                title: '复制整段对话',
+                trailing: LucideIcons.chevronRight,
+                onTap: app.copyAskAll,
+              ),
               const Divider1(),
-              ListRow(icon: LucideIcons.share, title: '分享这段对话', trailing: LucideIcons.chevronRight, onTap: app.shareAsk),
+              ListRow(
+                icon: LucideIcons.share,
+                title: '分享这段对话',
+                trailing: LucideIcons.chevronRight,
+                onTap: app.shareAsk,
+              ),
               const Divider1(),
-              ListRow(icon: LucideIcons.refreshCw, title: '清空并开始新对话', trailing: LucideIcons.chevronRight, onTap: app.clearAsk),
+              ListRow(
+                icon: LucideIcons.plus,
+                title: '新建会话',
+                trailing: LucideIcons.chevronRight,
+                onTap: app.newAskSession,
+              ),
               const Divider1(),
-              ListRow(icon: LucideIcons.slidersHorizontal, title: '模型接入', trailing: LucideIcons.chevronRight, onTap: app.openSettings),
+              ListRow(
+                icon: LucideIcons.slidersHorizontal,
+                title: '模型接入',
+                trailing: LucideIcons.chevronRight,
+                onTap: app.openSettings,
+              ),
             ],
           ),
         ),
@@ -1414,18 +2276,41 @@ class LoadingOverlay extends StatelessWidget {
     final bars = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(height: 12, width: 92, decoration: BoxDecoration(color: C.fill2, borderRadius: BorderRadius.circular(6))),
+        Container(
+          height: 12,
+          width: 92,
+          decoration: BoxDecoration(
+            color: C.fill2,
+            borderRadius: BorderRadius.circular(6),
+          ),
+        ),
         const SizedBox(height: 9),
-        Container(height: 9, width: double.infinity, decoration: BoxDecoration(color: C.fill2, borderRadius: BorderRadius.circular(5))),
+        Container(
+          height: 9,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: C.fill2,
+            borderRadius: BorderRadius.circular(5),
+          ),
+        ),
         const SizedBox(height: 7),
-        Container(height: 9, width: 168, decoration: BoxDecoration(color: C.fill2, borderRadius: BorderRadius.circular(5))),
+        Container(
+          height: 9,
+          width: 168,
+          decoration: BoxDecoration(
+            color: C.fill2,
+            borderRadius: BorderRadius.circular(5),
+          ),
+        ),
       ],
     );
     // HTML 渲染器下 ShaderMask 依赖的 createImageBitmap 可能失败并拖垮整帧，Web 端改用透明度呼吸动画
     if (kIsWeb) return _PulseFade(child: bars);
     return Shimmer.fromColors(
       baseColor: C.fill2,
-      highlightColor: C.dark ? const Color(0xFF3E3E46) : const Color(0xFFF6F6FA),
+      highlightColor: C.dark
+          ? const Color(0xFF3E3E46)
+          : const Color(0xFFF6F6FA),
       child: bars,
     );
   }
@@ -1434,58 +2319,84 @@ class LoadingOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = app.accent;
     return Positioned.fill(
-      child: Container(
-        color: const Color(0x99000000),
-        alignment: Alignment.center,
+      // 批改遮罩会压暗整屏：状态栏图标临时切浅色，撤销后恢复主题样式
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: kDarkSystemUiStyle,
         child: Container(
-          width: 256,
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
-          decoration: BoxDecoration(
-            color: C.card,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: C.lineSoft),
-            boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 36, offset: Offset(0, 14))],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2.2, valueColor: AlwaysStoppedAnimation<Color>(accent.hex), backgroundColor: C.hairline),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(app.single.loading ? 'AI 正在批改…' : '正在批改整卷…', style: ts(15.5, w: FontWeight.w700, color: C.strong)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              _buildSkeleton(),
-              const SizedBox(height: 14),
-              Text(app.loadingSub, textAlign: TextAlign.center, style: ts(12.5, color: C.text2, h: 1.6)),
-              const SizedBox(height: 16),
-              Semantics(
-                button: true,
-                label: '取消批改',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => app.single.loading ? app.cancelSingle() : app.cancelExam(),
-                  child: Container(
-                    height: 38,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: C.fill,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: C.line2),
+          color: const Color(0x99000000),
+          alignment: Alignment.center,
+          child: Container(
+            width: 256,
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+            decoration: BoxDecoration(
+              color: C.card,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: C.lineSoft),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 36,
+                  offset: Offset(0, 14),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        valueColor: AlwaysStoppedAnimation<Color>(accent.hex),
+                        backgroundColor: C.hairline,
+                      ),
                     ),
-                    child: Text('取消', style: ts(13, w: FontWeight.w600, color: C.soft)),
+                    const SizedBox(width: 8),
+                    Text(
+                      app.single.loading ? 'AI 正在批改…' : '正在批改整卷…',
+                      style: ts(15.5, w: FontWeight.w700, color: C.strong),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _buildSkeleton(),
+                const SizedBox(height: 14),
+                Text(
+                  app.loadingSub,
+                  textAlign: TextAlign.center,
+                  style: ts(12.5, color: C.text2, h: 1.6),
+                ),
+                const SizedBox(height: 16),
+                Semantics(
+                  button: true,
+                  label: '取消批改',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => app.single.loading
+                        ? app.cancelSingle()
+                        : app.cancelExam(),
+                    child: Container(
+                      height: 38,
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: C.fill,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: C.line2),
+                      ),
+                      child: Text(
+                        '取消',
+                        style: ts(13, w: FontWeight.w600, color: C.soft),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1503,16 +2414,15 @@ class ToastOverlay extends StatefulWidget {
   State<ToastOverlay> createState() => _ToastOverlayState();
 }
 
-class _ToastOverlayState extends State<ToastOverlay>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-  );
+/// 全局轻提示桥接层：统一改用 TDesign 的 [TMessage] 组件展示，
+/// 外观、图标、动效与主题 token 均由 TDesign 接管。
+class _ToastOverlayState extends State<ToastOverlay> {
+  int _lastSeq = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastSeq = widget.app.toast.seq;
     widget.app.addListener(_onAppChanged);
   }
 
@@ -1521,6 +2431,7 @@ class _ToastOverlayState extends State<ToastOverlay>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.app != widget.app) {
       oldWidget.app.removeListener(_onAppChanged);
+      _lastSeq = widget.app.toast.seq;
       widget.app.addListener(_onAppChanged);
     }
   }
@@ -1528,108 +2439,35 @@ class _ToastOverlayState extends State<ToastOverlay>
   @override
   void dispose() {
     widget.app.removeListener(_onAppChanged);
-    _ctrl.dispose();
     super.dispose();
   }
 
   void _onAppChanged() {
     final t = widget.app.toast;
-    if (t.show) {
-      if (_ctrl.isDismissed || _ctrl.isCompleted) _ctrl.forward(from: 0);
-    } else if (_ctrl.status == AnimationStatus.completed ||
-        _ctrl.status == AnimationStatus.forward) {
-      _ctrl.reverse();
-    }
+    if (!t.show || t.seq == _lastSeq) return;
+    _lastSeq = t.seq;
+    final content = t.text;
+    final duration = Duration(milliseconds: t.durationMs);
+    final status = switch (t.theme) {
+      'success' => TMessageStatus.success,
+      'warning' => TMessageStatus.warning,
+      'error' => TMessageStatus.error,
+      _ => TMessageStatus.info,
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TMessage.show(
+        context: context,
+        content: content,
+        status: status,
+        duration: duration,
+      );
+    });
   }
-
-  IconData _iconFor(String theme) => switch (theme) {
-        'success' => LucideIcons.circleCheck,
-        'warning' => LucideIcons.circleAlert,
-        'error' => LucideIcons.circleX,
-        _ => LucideIcons.info,
-      };
-
-  Color _colorFor(String theme, Color accent) => switch (theme) {
-        'success' => accent,
-        'warning' => C.amber,
-        'error' => C.red,
-        _ => accent,
-      };
 
   @override
-  Widget build(BuildContext context) {
-    final t = widget.app.toast;
-    if (!t.show && _ctrl.isDismissed) return const SizedBox.shrink();
-    final accent = widget.app.accent;
-    final wide = AppLayout.of(context).isWide;
-    final bottom = wide ? 104.0 : 150.0;
-    final color = _colorFor(t.theme, accent.hex);
-
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: bottom,
-      child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (context, child) {
-            return Opacity(
-              opacity: _ctrl.value,
-              child: Transform.translate(
-                offset: Offset(0, 18 * (1 - _ctrl.value)),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: child,
-                  ),
-                ),
-              ),
-            );
-          },
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(
-                color: C.elev,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: C.lineSoft),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 8)),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: color.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(_iconFor(t.theme), size: 18, color: color),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      t.text,
-                      style: ts(13, w: FontWeight.w600, color: C.strong, h: 1.45),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
-
 
 class _PulseFade extends StatefulWidget {
   final Widget child;
@@ -1639,13 +2477,17 @@ class _PulseFade extends StatefulWidget {
   State<_PulseFade> createState() => _PulseFadeState();
 }
 
-class _PulseFadeState extends State<_PulseFade> with SingleTickerProviderStateMixin {
+class _PulseFadeState extends State<_PulseFade>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
   }
 
   @override
@@ -1657,7 +2499,10 @@ class _PulseFadeState extends State<_PulseFade> with SingleTickerProviderStateMi
   @override
   Widget build(BuildContext context) {
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.45, end: 1.0).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut)),
+      opacity: Tween<double>(
+        begin: 0.45,
+        end: 1.0,
+      ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut)),
       child: widget.child,
     );
   }

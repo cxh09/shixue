@@ -9,7 +9,6 @@ import 'package:shixue_ai/responsive.dart';
 import 'package:shixue_ai/scan.dart';
 import 'package:shixue_ai/shell.dart';
 import 'package:shixue_ai/state.dart';
-import 'package:shixue_ai/tabs/correct.dart';
 import 'package:shixue_ai/tabs/daily.dart';
 import 'package:shixue_ai/widgets.dart';
 
@@ -119,7 +118,7 @@ void main() {
     app.switchTab('ask');
     await settle(tester);
 
-    // 内容列宽与「编辑资料」设置页一致（720），左右留白对称
+    // 内容列宽与「个人资料」设置页一致（720），左右留白对称
     final frame = tester.widget<MaxWidthFrame>(find
         .ancestor(of: find.text('推荐提问'), matching: find.byType(MaxWidthFrame))
         .first);
@@ -190,28 +189,35 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('平板横屏：批改首页分段下方直接输入与提交，无每日一题入口', (WidgetTester tester) async {
+  testWidgets('平板横屏：应用页展示批改入口，进入后直接输入与提交，无每日一题入口',
+      (WidgetTester tester) async {
     final app = await bootTablet(tester);
     app.switchTab('correct');
     await settle(tester);
-    // 顶部与「每日」页同款分段控件：固定宽 240、水平居中
-    final sw = find.byKey(const ValueKey('correct-sub-switch'));
-    expect(sw, findsOneWidget);
-    expect(tester.getSize(sw).width, 240);
-    final correct = find.byType(CorrectTab);
-    expect(tester.getCenter(sw).dx, closeTo(tester.getCenter(correct).dx, 0.5));
+    // 应用页：单题 / 全卷两个批改入口，不在首页直接堆表单
+    expect(find.byKey(const ValueKey('app-single')), findsOneWidget);
+    expect(find.byKey(const ValueKey('app-exam')), findsOneWidget);
+    expect(find.text('题目'), findsNothing);
+    expect(find.text('每日一题'), findsNothing);
 
-    // 首页直接展示表单与提交按钮，无入口卡 / 每日一题
+    // 点击单题批改进入输入页：直接展示表单与提交按钮
+    await tester.tap(find.byKey(const ValueKey('app-single')));
+    await settle(tester);
+    expect(app.correctMode, 'single');
+    expect(app.correctView, 'input');
     expect(find.text('题目'), findsOneWidget);
     expect(find.text('你的作答'), findsOneWidget);
     expect(find.text('开始批改'), findsOneWidget);
     expect(find.text('每日一题'), findsNothing);
+    expect(tester.takeException(), isNull);
 
-    // 切到整卷后，表单改为整卷字段，仍可直接提交
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '整卷批改' && w.style?.fontSize == 13.5));
+    // 返回应用页，再进入全卷批改：表单改为整卷字段
+    app.backToIdle();
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('app-exam')));
     await settle(tester);
     expect(app.correctMode, 'exam');
+    expect(app.correctView, 'input');
     expect(find.text('作答内容'), findsOneWidget);
     expect(find.text('开始批改'), findsOneWidget);
     expect(find.text('每日一题'), findsNothing);
@@ -222,6 +228,8 @@ void main() {
   testWidgets('平板横屏：单题/整卷输入页双栏，报告页双栏，讲题页限宽',
       (WidgetTester tester) async {
     final app = await bootTablet(tester);
+    // 该用例使用示例题目与离线示例报告，需要开启演示模式
+    app.settings.demoMode = true;
 
     // 单题输入页
     app.goCorrect('single');
@@ -298,7 +306,7 @@ void main() {
     final app = await bootTablet(tester);
     app.switchTab('mine');
     await settle(tester);
-    // 内容列宽与「编辑资料」设置页一致（720），卡片宽 688 且左右留白对称
+    // 内容列宽与「个人资料」设置页一致（720），卡片宽 688 且左右留白对称
     final frame = tester.widget<MaxWidthFrame>(find
         .ancestor(of: find.text('高三学习者'), matching: find.byType(MaxWidthFrame))
         .first);

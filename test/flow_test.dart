@@ -16,6 +16,8 @@ void main() {
     });
 
     final app = AppState();
+    // 该流程覆盖离线示例报告，需要开启演示模式
+    app.settings.demoMode = true;
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
 

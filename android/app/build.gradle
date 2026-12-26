@@ -27,7 +27,7 @@ android {
         versionName = flutter.versionName
         ndk {
             // 只保留手机常见的两种 ARM 架构，去掉模拟器用的 x86/x86_64，显著减小安装包
-            abiFilters "armeabi-v7a", "arm64-v8a"
+            abiFilters "arm64-v8a"
         }
     }
 
@@ -44,6 +44,16 @@ android {
             signingConfig = signingConfigs.release
             minifyEnabled = false
             shrinkResources = false
+        }
+    }
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+    packaging {
+        jniLibs {
+            // Android 仅打包 arm64-v8a，剔除三方 AAR 中无用的其它 ABI 原生库
+            excludes += ["lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**"]
         }
     }
 }

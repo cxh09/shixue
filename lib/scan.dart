@@ -111,7 +111,7 @@ class ScanResultPanel extends StatelessWidget {
                       child: _ScanBtn(
                         key: const ValueKey('scan-to-ask'),
                         icon: LucideIcons.messageCircle,
-                        label: '带去答疑',
+                        label: '填入答疑',
                         accent: true,
                         onTap: app.scanToAsk,
                       ),
@@ -235,7 +235,7 @@ class _ScanPageState extends State<ScanPage> {
                             color: accent.hex,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Text('重新尝试', style: ts(13, w: FontWeight.w700, color: Colors.white)),
+                          child: Text('重试', style: ts(13, w: FontWeight.w700, color: Colors.white)),
                         ),
                       ),
                     ],
@@ -283,7 +283,7 @@ class _ScanPageState extends State<ScanPage> {
                 child: Padding(
                   padding: const EdgeInsets.only(bottom: 28),
                   child: Text(
-                    '将二维码放入框内，即可自动识别',
+                    '将二维码置于框内，即可自动识别',
                     textAlign: TextAlign.center,
                     style: ts(13, color: Colors.white70),
                   ),
@@ -322,22 +322,22 @@ class _ScanMask extends StatelessWidget {
               Positioned(
                 left: rect.left,
                 top: rect.top,
-                child: _Corner(color, tl: true, tr: true),
+                child: _Corner(color, top: true, left: true),
               ),
               Positioned(
                 right: w - rect.right,
                 top: rect.top,
-                child: _Corner(color, tl: true, tr: false),
+                child: _Corner(color, top: true, left: false),
               ),
               Positioned(
                 left: rect.left,
                 bottom: h - rect.bottom,
-                child: _Corner(color, tl: false, tr: true),
+                child: _Corner(color, top: false, left: true),
               ),
               Positioned(
                 right: w - rect.right,
                 bottom: h - rect.bottom,
-                child: _Corner(color, tl: false, tr: false),
+                child: _Corner(color, top: false, left: false),
               ),
             ],
           ),
@@ -349,16 +349,21 @@ class _ScanMask extends StatelessWidget {
 
 class _Corner extends StatelessWidget {
   final Color color;
-  final bool tl;
-  final bool tr;
-  const _Corner(this.color, {required this.tl, required this.tr});
+
+  /// 位于取景框上边（true）/ 下边（false）
+  final bool top;
+
+  /// 位于取景框左边（true）/ 右边（false）
+  final bool left;
+
+  const _Corner(this.color, {required this.top, required this.left});
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: 32,
       height: 32,
-      child: CustomPaint(painter: _CornerPainter(color, tl: tl, tr: tr)),
+      child: CustomPaint(painter: _CornerPainter(color, top: top, left: left)),
     );
   }
 }
@@ -381,11 +386,40 @@ class _HolePainter extends CustomPainter {
   bool shouldRepaint(covariant _HolePainter old) => old.rect != rect;
 }
 
+/// 取景框四个角标的线段：每个角各朝框内延伸，两条线段共 4 个端点。
+///
+/// [top] 为 true 表示位于取景框上边，[left] 为 true 表示位于取景框左边；
+/// 四角因此得到四个朝向不同的 L 形，不会看起来完全一样。
+/// 抽成顶层函数便于单测直接校验四角差异。
+List<Offset> scanCornerSegments({
+  required bool top,
+  required bool left,
+  required Size size,
+  double len = 22.0,
+  double edge = 2.0,
+}) {
+  final double cy = top ? edge : size.height - edge;
+  final double cx = left ? edge : size.width - edge;
+  final double hDir = left ? 1.0 : -1.0; // 横向延伸方向
+  final double vDir = top ? 1.0 : -1.0; // 纵向延伸方向
+  return <Offset>[
+    Offset(cx, cy),
+    Offset(cx + hDir * len, cy),
+    Offset(cx, cy + vDir * len),
+  ];
+}
+
 class _CornerPainter extends CustomPainter {
   final Color color;
-  final bool tl;
-  final bool tr;
-  _CornerPainter(this.color, {required this.tl, required this.tr});
+
+  /// 是否位于取景框上边（true）/ 下边（false）
+  final bool top;
+
+  /// 是否位于取景框左边（true）/ 右边（false）
+  final bool left;
+
+  _CornerPainter(this.color, {required this.top, required this.left});
+
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
@@ -393,11 +427,12 @@ class _CornerPainter extends CustomPainter {
       ..strokeWidth = 3
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-    const len = 22.0;
-    canvas.drawLine(Offset(2, 2), Offset(len, 2), p);
-    canvas.drawLine(Offset(2, 2), Offset(2, len), p);
+    final pts = scanCornerSegments(top: top, left: left, size: size);
+    canvas.drawLine(pts[0], pts[1], p);
+    canvas.drawLine(pts[0], pts[2], p);
   }
+
   @override
   bool shouldRepaint(covariant _CornerPainter old) =>
-      old.color != color || old.tl != tl || old.tr != tr;
+      old.color != color || old.top != top || old.left != left;
 }

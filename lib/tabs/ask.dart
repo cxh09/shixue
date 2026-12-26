@@ -3,10 +3,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../chat.dart';
 import '../engine.dart';
+import '../html_runner.dart';
 import '../image_sheet.dart';
 import '../image_viewer.dart';
+import '../models.dart';
 import '../drawer_swipe.dart';
 import '../responsive.dart';
+import '../share_card.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../voice_overlay.dart';
@@ -20,435 +23,1434 @@ class AskTab extends StatefulWidget {
   State<AskTab> createState() => _AskTabState();
 }
 
+/// 答疑页界面展示快照：基础字段字符串 + 每条消息签名列表。
+/// 比较时复用未变化消息的签名字符串实例，绝大多数比较是同一对象引用，开销很低。
+class _UiSnap {
+  final String base;
+  final List<String> sigs;
+
+  const _UiSnap(this.base, this.sigs);
+
+  bool sameAs(_UiSnap other) {
+    if (!identical(base, other.base) && base != other.base) return false;
+    if (sigs.length != other.sigs.length) return false;
+    for (var i = 0; i < sigs.length; i++) {
+      final a = sigs[i];
+      final b = other.sigs[i];
+      if (!identical(a, b) && a != b) return false;
+    }
+    return true;
+  }
+}
+
+/// 列表为空时占位用的空消息（仅用于填充定长列表，不会被读取）
+final ChatMsg _emptyMsg = ChatMsg(role: 'ai', text: '');
+
 class _AskTabState extends State<AskTab> {
+  /// 进入会话后把列表预挂载范围放大，保证消息里的网页卡片全部入队逐个加载；
+  /// 流式生成期间收回默认值，避免每帧花时间遍历整段历史消息。
+  static const double _allCardsCacheExtent = 200000;
+
   final _scroll = ScrollController();
-  final _input = TextEditingController();
+  final _input = ImeTextController();
   final _focus = FocusNode();
+  // 输入内容变化时只通知输入栏右侧的按钮区切换（+ ↔ 发送），
+  // 不再重建整个页面（消息列表与其中图片保持不动，避免输入时抖动）。
+  final ValueNotifier<int> _inputRev = ValueNotifier<int>(0);
+
+  /// 是否显示「回到底部」悬浮按钮（用户上滑离开底部时出现）
+  final ValueNotifier<bool> _showToBottom = ValueNotifier<bool>(false);
+
+  /// 是否把列表预挂载范围放大到整段会话：仅当会话里确实有网页卡片时才为 true，
+  /// 让网页卡片挂载并进入加载队列；全部开始加载后收回默认范围。
+  /// 没有卡片的会话保持默认预挂载范围，切换会话不会同时解码全部历史图片。
+  bool _expandAllCards = false;
+  bool _collapseScheduled = false;
   bool _inited = false;
   int _sig = -1;
-  int _sigFocus = -1;
-  /// 每条消息的 GlobalKey，供抽屉定位使用
-  final Map<int, GlobalKey> _msgKeys = <int, GlobalKey>{};
+  // 是否跟随最新内容自动滚动到底部：用户手动上滑查看历史后停止跟随，
+  // 避免流式输出时每来一个字就把列表拽回底部、打断阅读和滚动手势。
+  bool _stickBottom = true;
+  bool _scrollScheduled = false;
+
+  /// 切换会话后持续若干帧把列表钉在底部：ListView 对未测量的长消息使用估算高度，
+  /// 初次跳到底部后真实高度逐帧修正会带动 maxScrollExtent 变化，若只跳一次就会
+  /// 出现先跳到底又停在中间、再跳一次的「上串下跳」。钉住这几帧消除这个抖动；
+  /// 用户一旦手动拖动列表立即取消。
+  int _pinBottomTicks = 0;
+  String _lastSession = '';
+  int _lastCount = 0;
 
   /// 微信式加号面板是否展开（在输入栏下方内联展开）
   bool _panelOpen = false;
 
-  void _closePanel() {
-    if (!_panelOpen) return;
-    if (mounted) setState(() => _panelOpen = false);
+  AppState? _app;
+  bool _active = true;
+  bool _dirtyHidden = false;
+  _UiSnap? _uiSnap;
+  String _themeKey = '';
+  List<String> _currentMsgSigs = <String>[];
+  List<int> _msgFps = <int>[];
+  List<ChatMsg> _sigMsgRefs = <ChatMsg>[];
+  List<ChatMsg>? _sigMsgsRef;
+  bool _sigAsking = false;
+
+  // 历史消息缓存：流式输出只更新正在变化的那一条，其余消息复用同一 Widget 实例，
+  // Flutter 对相同实例会直接跳过更新（避免每 40ms 重排整段历史 Markdown）。
+  String _cacheSession = '';
+  final List<ChatMsg> _cacheRefs = <ChatMsg>[];
+  final List<String> _cacheSigs = <String>[];
+  final List<Widget> _cacheViews = <Widget>[];
+
+  // 顶部栏与输入区缓存：流式输出时输入框不重建，焦点与输入状态保持稳定
+  Widget? _cachedHeader;
+  String _headerSig = '';
+  Widget? _cachedComposer;
+  String _composerSig = '';
+
+  /// 加号面板与底部 Tab 栏状态联动：面板展开时底栏收起
+  void _setPanel(bool open) {
+    if (_panelOpen == open) return;
+    widget.app.setAskPanelOpen(open);
+    if (mounted) setState(() => _panelOpen = open);
   }
+
+  void _closePanel() => _setPanel(false);
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScrollChanged);
+    htmlCardQueuePending.addListener(_onCardQueueChanged);
     // 点输入框聚焦时收起加号面板，和微信一致
     _focus.addListener(() {
       if (_focus.hasFocus && _panelOpen) _closePanel();
     });
   }
 
+  void _onCardQueueChanged() => _scheduleCollapseCheck();
+
+  /// 队列清空后延迟到帧末检查并收回预挂载范围（避免在布局过程中 setState）
+  void _scheduleCollapseCheck() {
+    if (!_expandAllCards || _collapseScheduled) return;
+    _collapseScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _collapseScheduled = false;
+      if (!mounted || !_expandAllCards) return;
+      if (htmlCardQueuePending.value > 0 || widget.app.ask.asking) return;
+      setState(() => _expandAllCards = false);
+    });
+  }
+
+  void _onScrollChanged() {
+    _updateToBottom();
+  }
+
+  /// 距底部较远且不在自动跟随状态时显示按钮；只通知按钮自身重建，不刷新整页。
+  void _updateToBottom() {
+    var show = false;
+    if (!_stickBottom && _scroll.hasClients) {
+      final pos = _scroll.position;
+      if (pos.hasContentDimensions && pos.hasPixels) {
+        show = pos.maxScrollExtent - pos.pixels > 120;
+      }
+    }
+    if (show != _showToBottom.value) _showToBottom.value = show;
+  }
+
+  /// 点击悬浮按钮：平滑滚到最新消息，并恢复自动跟随
+  void _jumpToBottom() {
+    _stickBottom = true;
+    _showToBottom.value = false;
+    if (_scroll.hasClients && _scroll.position.hasContentDimensions) {
+      final pos = _scroll.position;
+      final target = pos.maxScrollExtent;
+      final dist = (target - pos.pixels).abs();
+      if (dist > 0.5) {
+        final ms = (dist * 0.18).clamp(160, 320).round();
+        _scroll
+            .animateTo(
+              target,
+              duration: Duration(milliseconds: ms),
+              curve: Curves.easeOutCubic,
+            )
+            .whenComplete(() {
+              if (!mounted) return;
+              _stickBottom = true;
+              _updateToBottom();
+            });
+      }
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final app = AppScope.of(context);
+    _active = ActiveScope.of(context);
+    final app = AppScope.read(context);
+    if (!identical(app, _app)) {
+      _app?.removeListener(_onApp);
+      _app = app;
+      app.addListener(_onApp);
+    }
     if (!_inited) {
       _inited = true;
-      _input.addListener(() {
-        if (app.ask.input != _input.text) {
-          app.ask.input = _input.text;
-          // 输入内容变化立刻重建：+/发送按钮随文字实时切换，无需等失焦
-          if (mounted) setState(() {});
-        }
-        // 开始打字后加号变成发送按钮，面板随之收起
-        if (_panelOpen && _input.text.trim().isNotEmpty) _closePanel();
-      });
+      _input.addListener(_onInput);
     }
+    _syncInputFromApp(app);
+    if (_active) {
+      _dirtyHidden = false;
+      _syncThemeKey(app);
+      _syncFollow(app, initial: _sig < 0);
+      _uiSnap = _computeUiSnap(app);
+    }
+  }
+
+  void _onInput() {
+    final app = _app;
+    if (app == null) return;
+    final text = _input.text;
+    if (app.ask.input != text) {
+      app.ask.input = text;
+      // 只刷新按钮区：+/发送随文字实时切换，无需等失焦
+      _inputRev.value++;
+    }
+    // 开始打字后加号变成发送按钮，面板随之收起
+    if (_panelOpen && text.trim().isNotEmpty) _closePanel();
+  }
+
+  void _syncInputFromApp(AppState app) {
     if (_input.text != app.ask.input) {
       _input.value = TextEditingValue(
-          text: app.ask.input,
-          selection: TextSelection.collapsed(offset: app.ask.input.length));
+        text: app.ask.input,
+        selection: TextSelection.collapsed(offset: app.ask.input.length),
+      );
+    }
+  }
+
+  /// 应用状态变化：只在当前 Tab 激活且与当前页展示内容有关时才重建，
+  /// 其余 Tab / 无关通知（如后台批改进度）直接忽略。
+  void _onApp() {
+    if (!mounted) return;
+    if (!_active) {
+      _dirtyHidden = true;
+      return;
+    }
+    final app = _app;
+    if (app == null) return;
+    _syncInputFromApp(app);
+    _syncThemeKey(app);
+    _syncFollow(app, initial: false);
+    final snap = _computeUiSnap(app);
+    if (_uiSnap != null && snap.sameAs(_uiSnap!)) return;
+    _uiSnap = snap;
+    setState(() {});
+  }
+
+  void _syncThemeKey(AppState app) {
+    final key =
+        '${app.accent.hex.value}|${C.dark}|${app.devMode}|'
+        '${app.settings.imeEnabled}|${app.demoMode}';
+    if (key == _themeKey) return;
+    _themeKey = key;
+    _clearMessageCache();
+    _cachedHeader = null;
+    _cachedComposer = null;
+    _composerSig = '';
+  }
+
+  void _clearMessageCache() {
+    _cacheSession = '';
+    _cacheRefs.clear();
+    _cacheSigs.clear();
+    _cacheViews.clear();
+  }
+
+  String _msgSig(ChatMsg m, {required bool isLast, required bool asking}) {
+    final b = StringBuffer()
+      ..write(m.role)
+      ..write('|')
+      ..write(m.text.length)
+      ..write(':')
+      ..write(m.text.hashCode)
+      ..write('|')
+      ..write(m.docId)
+      ..write('|')
+      ..write(m.docName)
+      ..write('|')
+      ..write(m.reasoning.length)
+      ..write(':')
+      ..write(m.reasoning.hashCode)
+      ..write('|')
+      ..write(m.reasoningActive)
+      ..write('|')
+      ..write(m.reasoningMs)
+      ..write('|')
+      ..write(m.thinking)
+      ..write('|')
+      ..write(m.typing)
+      ..write('|')
+      ..write(m.pending)
+      ..write('|')
+      ..write(m.error)
+      ..write('|')
+      ..write(m.toolStatus)
+      ..write('|')
+      ..write(m.actionUrl)
+      ..write('|')
+      ..write(m.feedback)
+      ..write('|')
+      ..write(m.note)
+      ..write('|')
+      ..write(m.html.length)
+      ..write(':')
+      ..write(m.html.hashCode)
+      ..write('|')
+      ..write(m.htmlTitle)
+      ..write('|')
+      ..write(m.plot)
+      ..write('|')
+      ..write(m.askQuestion)
+      ..write('|')
+      ..write(m.askAnswer)
+      ..write('|')
+      ..write(m.askOptions.join('\u0001'))
+      ..write('|')
+      ..write(
+        m.askItems
+            .map((q) => '${q.text}:${q.multi}:${q.options.join(',')}')
+            .join(';'),
+      )
+      ..write('|')
+      ..write(m.logId)
+      ..write('|')
+      ..write(m.cards.length);
+    for (final c in m.cards) {
+      b
+        ..write('|')
+        ..write(c.title)
+        ..write(':')
+        ..write(c.offset)
+        ..write(':')
+        ..write(c.html.length)
+        ..write(':')
+        ..write(c.html.hashCode)
+        ..write(':')
+        ..write(c.image.hashCode)
+        ..write(':')
+        ..write(c.url.hashCode);
+    }
+    if (m.askQuestion.trim().isNotEmpty) {
+      b
+        ..write('|q')
+        ..write(asking)
+        ..write(isLast);
+    }
+    // 最后一条消息在生成中 / 生成结束会切换是否显示操作栏，需纳入缓存签名
+    if (isLast) {
+      b
+        ..write('|l')
+        ..write(asking);
+    }
+    return b.toString();
+  }
+
+  /// 单条消息的轻量指纹：只做整数混合，不拼接字符串，用于快速判断消息是否变化
+  static int _mix(int h, int v) => (h * 31 + v) & 0x3fffffff;
+
+  int _msgFingerprint(ChatMsg m, {required bool isLast, required bool asking}) {
+    var h = 17;
+    h = _mix(h, m.role.hashCode);
+    h = _mix(h, m.text.length);
+    h = _mix(h, m.text.hashCode);
+    h = _mix(h, m.docId.hashCode);
+    h = _mix(h, m.docName.hashCode);
+    h = _mix(h, m.reasoning.length);
+    h = _mix(h, m.reasoning.hashCode);
+    h = _mix(h, m.reasoningActive ? 1 : 0);
+    h = _mix(h, m.reasoningMs);
+    h = _mix(h, m.thinking ? 1 : 0);
+    h = _mix(h, m.typing ? 1 : 0);
+    h = _mix(h, m.pending ? 1 : 0);
+    h = _mix(h, m.error.hashCode);
+    h = _mix(h, m.toolStatus.hashCode);
+    h = _mix(h, m.actionUrl.hashCode);
+    h = _mix(h, m.feedback.hashCode);
+    h = _mix(h, m.note.hashCode);
+    h = _mix(h, m.html.length);
+    h = _mix(h, m.html.hashCode);
+    h = _mix(h, m.htmlTitle.hashCode);
+    h = _mix(h, m.plot == null ? 0 : 1);
+    h = _mix(h, m.askQuestion.hashCode);
+    h = _mix(h, m.askAnswer.hashCode);
+    h = _mix(h, m.askOptions.length);
+    for (final o in m.askOptions) {
+      h = _mix(h, o.hashCode);
+    }
+    h = _mix(h, m.logId.hashCode);
+    h = _mix(h, m.cards.length);
+    for (final c in m.cards) {
+      h = _mix(h, c.title.hashCode);
+      h = _mix(h, c.offset);
+      h = _mix(h, c.html.length);
+      h = _mix(h, c.html.hashCode);
+      h = _mix(h, c.image.hashCode);
+      h = _mix(h, c.url.hashCode);
+    }
+    if (m.askQuestion.trim().isNotEmpty) {
+      h = _mix(h, asking ? 3 : 5);
+      h = _mix(h, isLast ? 7 : 11);
+    }
+    if (isLast) h = _mix(h, asking ? 13 : 17);
+    return h;
+  }
+
+  /// 计算界面快照：基础字段全量计算；消息部分逐条用指纹比对，
+  /// 只有变化的消息才重新生成签名字符串，流式输出时每帧仅重算最后一条，
+  /// 不再反复拼接整段历史签名，减少字符串垃圾与主线程开销。
+  _UiSnap _computeUiSnap(AppState app) {
+    final msgs = app.ask.messages;
+    final asking = app.ask.asking;
+    final base = StringBuffer()
+      ..write(app.currentAskId)
+      ..write('|')
+      ..write(asking)
+      ..write('|')
+      ..write(app.ask.inputError)
+      ..write('|')
+      ..write(app.needsSetup)
+      ..write('|')
+      ..write(app.demoMode)
+      ..write('|')
+      ..write(app.ask.pendingImage.length)
+      ..write(':')
+      ..write(app.ask.pendingImage.hashCode)
+      ..write('|')
+      ..write(app.ask.pendingDoc?.name ?? '')
+      ..write(':')
+      ..write(app.ask.pendingDoc?.uploading ?? false)
+      ..write(':')
+      ..write(app.ask.pendingDoc?.fileId ?? '')
+      ..write('|')
+      ..write(app.accent.hex.value)
+      ..write('|')
+      ..write(C.dark)
+      ..write('|')
+      ..write(app.devMode)
+      ..write('|')
+      ..write(app.settings.imeEnabled)
+      ..write('|')
+      ..write(app.voice.active && app.voice.target == 'ask')
+      ..write('|')
+      ..write(app.ask.input.trim().isEmpty);
+    final n = msgs.length;
+    final canReuse =
+        identical(msgs, _sigMsgsRef) &&
+        _sigAsking == asking &&
+        _currentMsgSigs.length == n;
+    final sigs = List<String>.filled(n, '');
+    final fps = List<int>.filled(n, 0);
+    final refs = List<ChatMsg>.filled(n, msgs.isEmpty ? _emptyMsg : msgs.first);
+    for (var i = 0; i < n; i++) {
+      final m = msgs[i];
+      final isLast = i == n - 1;
+      final fp = _msgFingerprint(m, isLast: isLast, asking: asking);
+      if (canReuse && identical(_sigMsgRefs[i], m) && _msgFps[i] == fp) {
+        sigs[i] = _currentMsgSigs[i];
+      } else {
+        sigs[i] = _msgSig(m, isLast: isLast, asking: asking);
+      }
+      fps[i] = fp;
+      refs[i] = m;
+    }
+    _currentMsgSigs = sigs;
+    _msgFps = fps;
+    _sigMsgRefs = refs;
+    _sigMsgsRef = msgs;
+    _sigAsking = asking;
+    return _UiSnap(base.toString(), sigs);
+  }
+
+  static bool _hasCards(List<ChatMsg> msgs) {
+    for (final m in msgs) {
+      if (m.cards.isNotEmpty || m.html.trim().isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  void _syncFollow(AppState app, {required bool initial}) {
+    if (initial || app.currentAskId != _lastSession) {
+      _expandAllCards = _hasCards(app.ask.messages);
     }
     var s =
-        app.ask.messages.length * 7 + (app.ask.pendingImage.isEmpty ? 0 : 3);
+        app.currentAskId.hashCode ^
+        (app.ask.messages.length * 7 + (app.ask.pendingImage.isEmpty ? 0 : 3));
     for (final m in app.ask.messages) {
-      s += m.text.length + (m.typing ? 1 : 0) + (m.plot != null ? 5 : 0);
+      s +=
+          (m.docId.isNotEmpty ? 13 : 0) +
+          m.text.length +
+          m.reasoning.length +
+          m.html.length +
+          m.htmlTitle.length +
+          m.askQuestion.length +
+          m.askAnswer.length +
+          m.askOptions.length +
+          (m.typing ? 1 : 0) +
+          (m.plot != null ? 5 : 0) +
+          m.toolStatus.length +
+          m.toolStatus.hashCode +
+          (m.cards.length > 0 ? 11 : 0);
     }
-    if (_msgKeys.length > app.ask.messages.length) {
-      _msgKeys.removeWhere((k, _) => k >= app.ask.messages.length);
-    }
-    final focus = app.ask.focusIndex;
-    if (s != _sig || focus != _sigFocus) {
+    if (initial) {
+      // 首次构建：欢迎页（只有欢迎语）停在顶部，避免自动滚到底把接入提示
+      // 和欢迎语顶部裁掉；恢复的历史会话则直接定位到最新一条消息
       _sig = s;
-      _sigFocus = focus;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
-        if (focus >= 0 && focus < app.ask.messages.length) {
-          final key = _msgKeys[focus];
-          final ctx = key?.currentContext;
-          if (ctx != null) {
-            Scrollable.ensureVisible(ctx,
-                alignment: 0.15,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOutCubic);
-            return;
-          }
-        }
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      });
+      _lastSession = app.currentAskId;
+      _lastCount = app.ask.messages.length;
+      _stickBottom = true;
+      if (app.ask.messages.length > 1) {
+        _pinBottomTicks = 8;
+        _scheduleFollow();
+      }
+      return;
     }
+    // 切换会话或发送新消息：重新回到最新一条
+    if (app.currentAskId != _lastSession) {
+      _lastSession = app.currentAskId;
+      _lastCount = app.ask.messages.length;
+      _stickBottom = true;
+      _pinBottomTicks = 8;
+    } else if (app.ask.messages.length != _lastCount) {
+      _lastCount = app.ask.messages.length;
+      _stickBottom = true;
+    }
+    if (s != _sig) {
+      _sig = s;
+      // 内容增长后 Markdown 高度可能下一帧才最终确定：钉住 2 帧保证贴底无缝隙
+      if (_stickBottom && _pinBottomTicks < 2) _pinBottomTicks = 2;
+      _scheduleFollow();
+    }
+  }
+
+  void _scheduleFollow() {
+    if ((!_stickBottom && _pinBottomTicks <= 0) || _scrollScheduled) return;
+    _scrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
+      if (!mounted || (!_stickBottom && _pinBottomTicks <= 0)) return;
+      if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
+      final pos = _scroll.position;
+      if (pos.maxScrollExtent - pos.pixels > 0.5) {
+        pos.jumpTo(pos.maxScrollExtent);
+      }
+      _updateToBottom();
+      if (_pinBottomTicks > 0) {
+        _pinBottomTicks--;
+        // 继续监听下一帧，把估算高度修正带来的位置偏移也拉回底部
+        _scheduleFollow();
+      }
+    });
+  }
+
+  bool _nearBottom() {
+    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) {
+      return true;
+    }
+    final pos = _scroll.position;
+    return pos.maxScrollExtent - pos.pixels <= 64;
   }
 
   @override
   void dispose() {
+    if (_panelOpen) {
+      _panelOpen = false;
+      widget.app.setAskPanelOpen(false);
+    }
+    _app?.removeListener(_onApp);
+    _app = null;
+    htmlCardQueuePending.removeListener(_onCardQueueChanged);
     _scroll.dispose();
     _input.dispose();
     _focus.dispose();
+    _inputRev.dispose();
+    _showToBottom.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    final accent = app.accent;
-    final listening = app.voice.active && app.voice.target == 'ask';
-    final hasText = app.ask.input.trim().isNotEmpty;
+  void _syncMessageCache(AppState app, List<ChatMsg> msgs) {
+    if (_cacheSession != app.currentAskId || _cacheRefs.length > msgs.length) {
+      _cacheSession = app.currentAskId;
+      _cacheRefs.clear();
+      _cacheSigs.clear();
+      _cacheViews.clear();
+      return;
+    }
+    for (var i = 0; i < _cacheRefs.length; i++) {
+      if (!identical(_cacheRefs[i], msgs[i])) {
+        _cacheRefs.removeRange(i, _cacheRefs.length);
+        _cacheSigs.removeRange(i, _cacheSigs.length);
+        _cacheViews.removeRange(i, _cacheViews.length);
+        return;
+      }
+    }
+  }
+
+  Widget _cachedMsg(AppState app, int i) {
     final msgs = app.ask.messages;
-    final showPanel =
-        _panelOpen && !hasText && app.ask.pendingImage.isEmpty;
-    // 内容列宽与「编辑资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称
-    return MaxWidthFrame(
-      maxWidth: kSheetMaxWidth,
+    final m = msgs[i];
+    var sig = i < _currentMsgSigs.length ? _currentMsgSigs[i] : '';
+    if (sig.isEmpty) {
+      sig = _msgSig(m, isLast: i == msgs.length - 1, asking: app.ask.asking);
+    }
+    if (i < _cacheViews.length &&
+        _cacheSigs[i] == sig &&
+        identical(_cacheRefs[i], m)) {
+      return _cacheViews[i];
+    }
+    final view = _buildMsg(app, i);
+    if (i < _cacheViews.length) {
+      _cacheRefs[i] = m;
+      _cacheSigs[i] = sig;
+      _cacheViews[i] = view;
+    } else {
+      _cacheRefs.add(m);
+      _cacheSigs.add(sig);
+      _cacheViews.add(view);
+    }
+    return view;
+  }
+
+  Widget _buildHeader(AppState app, Accent accent) {
+    final key = '${accent.hex.value}|${C.dark}';
+    if (_cachedHeader != null && _headerSig == key) return _cachedHeader!;
+    _headerSig = key;
+    _cachedHeader = MHead(
+      left: RoundBtn(
+        icon: LucideIcons.menu,
+        tooltip: '任务列表',
+        onTap: () {
+          app.drawerOpen = true;
+          app.touch();
+        },
+      ),
+      title: '答疑',
+      onTitleTap: () => app.openSheet('more'),
+      right: RoundBtn(
+        icon: LucideIcons.plus,
+        tooltip: '新对话',
+        // 新建会话：旧会话保留，可在侧边栏随时切回
+        onTap: app.newAskSession,
+      ),
+    );
+    return _cachedHeader!;
+  }
+
+  Widget _buildComposer(
+    BuildContext context,
+    AppState app,
+    Accent accent, {
+    required bool showPanel,
+    required bool listening,
+  }) {
+    return Container(
+      color: C.bg,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          MHead(
-          left: RoundBtn(
-            icon: LucideIcons.menu,
-            tooltip: '任务列表',
-            onTap: () {
-              app.drawerOpen = true;
-              app.touch();
-            },
-          ),
-          title: '答疑',
-          onTitleTap: () => app.openSheet('more'),
-          right: RoundBtn(
-              icon: LucideIcons.plus, tooltip: '新对话', onTap: app.clearAsk),
-        ),
-        Expanded(
-          child: DrawerSwipeArea(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: _closePanel,
-              child: ListView(
-                controller: _scroll,
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
-                children: [
-                  if (app.needsSetup) SetupBanner(app),
-                  if (app.ask.inputError.isNotEmpty)
-                    InputErrorNote(
-                      app.ask.inputError,
-                      title: '无法辨认图片内容',
-                      onDismiss: () {
-                        app.ask.inputError = '';
-                        app.touch();
-                      },
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (app.ask.pendingImage.isNotEmpty ||
+                    app.ask.pendingDoc != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, bottom: 8),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (app.ask.pendingImage.isNotEmpty) _pending(app),
+                        if (app.ask.pendingDoc != null)
+                          _pendingDoc(app, app.ask.pendingDoc!),
+                      ],
                     ),
-                  for (var i = 0; i < msgs.length; i++) _buildMsg(app, i),
-                  if (msgs.length <= 1) _suggests(app),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const AiDisclaimer(),
-        Container(
-          color: C.bg,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (app.ask.pendingImage.isNotEmpty) _pending(app),
-                    Container(
-                      constraints: const BoxConstraints(minHeight: 52),
-                      padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
-                      decoration: BoxDecoration(
-                        color: C.composer,
-                        borderRadius: BorderRadius.circular(26),
-                        border: Border.all(color: C.line),
+                  ),
+                Container(
+                  constraints: const BoxConstraints(minHeight: 52),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+                  decoration: BoxDecoration(
+                    color: C.composer,
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: C.line),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      HoldToTalk(app, 'ask'),
+                      Expanded(
+                        child: PlainInput(
+                          controller: _input,
+                          focusNode: _focus,
+                          hint: listening ? '正在聆听…' : '输入问题…',
+                          onSubmitted: (_) {
+                            _closePanel();
+                            app.sendAsk();
+                          },
+                        ),
                       ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          HoldToTalk(app, 'ask'),
-                          Expanded(
-                            child: PlainInput(
-                              controller: _input,
-                              focusNode: _focus,
-                              hint: listening ? '正在听…' : '发消息…',
-                              // 每次输入（打字/粘贴/语音填入/清空）都立即重建，
-                              // +/发送按钮随文字实时切换，绝不等待失焦。
-                              onChanged: (_) {
-                                if (mounted) setState(() {});
-                              },
-                              onSubmitted: (_) {
-                                _closePanel();
-                                app.sendAsk();
-                              },
+                      if (app.ask.asking)
+                        Semantics(
+                          button: true,
+                          label: '停止生成',
+                          child: GestureDetector(
+                            key: const ValueKey('ask-stop'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: app.stopAsk,
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: accent.hex,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                LucideIcons.square,
+                                size: 14,
+                                color: accent.ink,
+                              ),
                             ),
                           ),
-                          if (!hasText && app.ask.pendingImage.isEmpty)
-                            Semantics(
-                              button: true,
-                              label: showPanel ? '收起添加面板' : '添加图片',
-                              child: GestureDetector(
-                                key: const ValueKey('ask-add-btn'),
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  FocusManager.instance.primaryFocus
-                                      ?.unfocus();
-                                  setState(() => _panelOpen = !_panelOpen);
-                                },
-                                child: SizedBox(
-                                  width: 38,
-                                  height: 38,
-                                  child: AnimatedRotation(
-                                    turns: showPanel ? 0.125 : 0,
-                                    duration:
-                                        const Duration(milliseconds: 180),
-                                    curve: Curves.easeOutCubic,
-                                    child: Icon(LucideIcons.plus,
-                                        size: 24, color: C.strong),
+                        )
+                      else
+                        ValueListenableBuilder<int>(
+                          valueListenable: _inputRev,
+                          builder: (context, _, __) {
+                            final hasTextNow = app.ask.input.trim().isNotEmpty;
+                            if (!hasTextNow &&
+                                app.ask.pendingImage.isEmpty &&
+                                app.ask.pendingDoc == null) {
+                              return Semantics(
+                                button: true,
+                                label: showPanel ? '收起添加面板' : '添加内容',
+                                child: GestureDetector(
+                                  key: const ValueKey('ask-add-btn'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {
+                                    FocusManager.instance.primaryFocus
+                                        ?.unfocus();
+                                    _setPanel(!_panelOpen);
+                                  },
+                                  child: SizedBox(
+                                    width: 38,
+                                    height: 38,
+                                    child: AnimatedRotation(
+                                      turns: showPanel ? 0.125 : 0,
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      curve: Curves.easeOutCubic,
+                                      child: Icon(
+                                        LucideIcons.plus,
+                                        size: 24,
+                                        color: C.strong,
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            )
-                          else
-                            Semantics(
+                              );
+                            }
+                            return Semantics(
                               button: true,
-                              enabled: !app.ask.asking,
                               label: '发送',
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onTap: app.ask.asking
-                                    ? null
-                                    : () {
-                                        _closePanel();
-                                        app.sendAsk();
-                                      },
+                                onTap: () {
+                                  _closePanel();
+                                  app.sendAsk();
+                                },
                                 child: Container(
                                   width: 38,
                                   height: 38,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(
-                                      color: accent.hex,
-                                      shape: BoxShape.circle),
-                                  child: Icon(LucideIcons.arrowUp,
-                                      size: 20, color: accent.ink),
+                                    color: accent.hex,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    LucideIcons.arrowUp,
+                                    size: 20,
+                                    color: accent.ink,
+                                  ),
                                 ),
                               ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // 微信式加号面板：在输入栏正下方展开，消息区被向上压缩
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: showPanel
+                ? AddGridPanel(
+                    actions: kAskAddActions,
+                    onPick: (s) {
+                      _closePanel();
+                      if (s == 'doc') {
+                        app.pickAskDoc();
+                      } else {
+                        app.pickAskImage(source: s);
+                      }
+                    },
+                  )
+                : const SizedBox(width: double.infinity, height: 0),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cachedComposerWidget(
+    BuildContext context,
+    AppState app,
+    Accent accent, {
+    required bool showPanel,
+    required bool listening,
+  }) {
+    final sig =
+        '${app.ask.asking}|${app.ask.pendingImage.length}:'
+        '${app.ask.pendingImage.hashCode}|$showPanel|$listening|'
+        '${app.settings.imeEnabled}|${accent.hex.value}|${C.dark}|'
+        '${app.ask.pendingDoc?.name}:${app.ask.pendingDoc?.uploading}:'
+        '${app.ask.pendingDoc?.fileId}';
+    if (_cachedComposer != null && _composerSig == sig) {
+      return _cachedComposer!;
+    }
+    _composerSig = sig;
+    _cachedComposer = _buildComposer(
+      context,
+      app,
+      accent,
+      showPanel: showPanel,
+      listening: listening,
+    );
+    return _cachedComposer!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = _app ?? AppScope.read(context);
+    final accent = app.accent;
+    final listening = app.voice.active && app.voice.target == 'ask';
+    final hasText = app.ask.input.trim().isNotEmpty;
+    final msgs = app.ask.messages;
+    final showPanel =
+        _panelOpen &&
+        !hasText &&
+        app.ask.pendingImage.isEmpty &&
+        app.ask.pendingDoc == null;
+    if (_expandAllCards && !app.ask.asking) _scheduleCollapseCheck();
+    if (_active && _dirtyHidden) {
+      _dirtyHidden = false;
+      _syncThemeKey(app);
+      _uiSnap = _computeUiSnap(app);
+    }
+    _syncMessageCache(app, msgs);
+    // 内容列宽与「个人资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 横屏弹键盘时可用高度很小：优先保留消息列表与输入框，
+        // 收起非必要的顶栏与免责声明，避免固定子项把 Column 撑溢出。
+        final compactH = constraints.maxHeight < 340;
+        final tinyH = constraints.maxHeight < 250;
+        return MaxWidthFrame(
+          maxWidth: kSheetMaxWidth,
+          child: Column(
+            children: [
+              if (!tinyH) _buildHeader(app, accent),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: DrawerSwipeArea(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _closePanel,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (n) {
+                              // 只在用户手势或惯性滚动时更新跟随状态：
+                              // 离开底部即停止自动跟随，回到底部附近则恢复
+                              if (n is ScrollUpdateNotification &&
+                                  n.dragDetails != null) {
+                                _pinBottomTicks = 0;
+                              }
+                              if ((n is ScrollUpdateNotification &&
+                                      n.dragDetails != null) ||
+                                  n is ScrollEndNotification) {
+                                _stickBottom = _nearBottom();
+                                _updateToBottom();
+                              }
+                              return false;
+                            },
+                            child: ListView(
+                              controller: _scroll,
+                              cacheExtent: (app.ask.asking || !_expandAllCards)
+                                  ? null
+                                  : _allCardsCacheExtent,
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                              children: [
+                                if (app.needsSetup) SetupBanner(app),
+                                if (app.ask.inputError.isNotEmpty)
+                                  InputErrorNote(
+                                    app.ask.inputError,
+                                    title: '无法辨认图片内容',
+                                    onDismiss: () {
+                                      app.ask.inputError = '';
+                                      app.touch();
+                                    },
+                                  ),
+                                for (var i = 0; i < msgs.length; i++)
+                                  _cachedMsg(app, i),
+                                if (msgs.length <= 1) _suggests(app),
+                              ],
                             ),
-                        ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // 回到最新消息：悬浮在消息区底部居中，距底部较远时淡入
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 10,
+                      child: Center(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _showToBottom,
+                          builder: (context, show, _) {
+                            return IgnorePointer(
+                              ignoring: !show,
+                              child: AnimatedOpacity(
+                                opacity: show ? 1 : 0,
+                                duration: const Duration(milliseconds: 160),
+                                curve: Curves.easeOut,
+                                child: AnimatedScale(
+                                  scale: show ? 1 : 0.86,
+                                  duration: const Duration(milliseconds: 160),
+                                  curve: Curves.easeOut,
+                                  child: Semantics(
+                                    button: true,
+                                    label: '回到底部',
+                                    child: GestureDetector(
+                                      key: const ValueKey('ask-to-bottom'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _jumpToBottom,
+                                      child: Container(
+                                        width: 44,
+                                        height: 44,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: C.card,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: C.lineSoft,
+                                            width: 0.8,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Color(0x24000000),
+                                              blurRadius: 14,
+                                              offset: Offset(0, 4),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Icon(
+                                          LucideIcons.chevronDown,
+                                          size: 22,
+                                          color: C.strong,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              // 微信式加号面板：在输入栏正下方展开，消息区被向上压缩
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: showPanel
-                    ? AddGridPanel(
-                        onPick: (s) {
-                          _closePanel();
-                          app.pickAskImage(source: s);
-                        },
-                      )
-                    : const SizedBox(width: double.infinity, height: 0),
+              if (!compactH) const AiDisclaimer(),
+              _cachedComposerWidget(
+                context,
+                app,
+                accent,
+                showPanel: showPanel,
+                listening: listening,
               ),
             ],
           ),
-        ),
-      ],
-      ),
+        );
+      },
     );
   }
 
   Widget _pending(AppState app) {
     final bytes = decodeDataUrl(app.ask.pendingImage);
-    return Padding(
-      padding: const EdgeInsets.only(left: 6, bottom: 8),
-      child: SizedBox(
-        width: 58,
-        height: 58,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            if (bytes != null)
-              Semantics(
-                button: true,
-                label: '查看待发送图片',
-                child: GestureDetector(
-                  key: const ValueKey('ask-pending-image'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => showImageViewer(context, app.ask.pendingImage,
-                      tag: '待发送图片'),
-                  child: ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.memory(bytes,
-                          width: 58, height: 58, fit: BoxFit.cover)),
+    return SizedBox(
+      width: 58,
+      height: 58,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          if (bytes != null)
+            Semantics(
+              button: true,
+              label: '查看待发送图片',
+              child: GestureDetector(
+                key: const ValueKey('ask-pending-image'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showImageViewer(
+                  context,
+                  app.ask.pendingImage,
+                  tag: '待发送图片',
                 ),
-              ),
-            Positioned(
-              top: -6,
-              right: -6,
-              child: Semantics(
-                button: true,
-                label: '移除待发送图片',
-                child: GestureDetector(
-                  key: const ValueKey('ask-remove-pending-image'),
-                  onTap: () {
-                    app.ask.pendingImage = '';
-                    app.touch();
-                  },
-                  child: Container(
-                    width: 20,
-                    height: 20,
-                    alignment: Alignment.center,
-                    decoration:
-                        BoxDecoration(color: C.red, shape: BoxShape.circle),
-                    child: const Icon(LucideIcons.x,
-                        size: 13, color: Colors.white),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: DataImage(
+                    app.ask.pendingImage,
+                    width: 58,
+                    height: 58,
+                    fit: BoxFit.cover,
+                    cacheWidth: 174,
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          Positioned(
+            top: -6,
+            right: -6,
+            child: Semantics(
+              button: true,
+              label: '移除待发送图片',
+              child: GestureDetector(
+                key: const ValueKey('ask-remove-pending-image'),
+                onTap: () {
+                  app.ask.pendingImage = '';
+                  app.touch();
+                },
+                child: Container(
+                  width: 20,
+                  height: 20,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: C.red,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    LucideIcons.x,
+                    size: 13,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 待发送文档附件：上传/解析中显示转圈与「解析中…」，完成后显示文件图标
+  Widget _pendingDoc(AppState app, DocAttachment d) {
+    return Container(
+      key: const ValueKey('ask-pending-doc'),
+      padding: const EdgeInsets.fromLTRB(10, 6, 5, 6),
+      decoration: BoxDecoration(
+        color: C.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: C.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (d.uploading)
+            const SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Icon(LucideIcons.fileCheck2, size: 16, color: C.text2),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 168),
+            child: Text(
+              d.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ts(12.5, color: C.text),
+            ),
+          ),
+          if (d.uploading)
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Text(
+                '解析中…',
+                key: const ValueKey('ask-pending-doc-loading'),
+                style: ts(11.5, color: C.text3),
+              ),
+            ),
+          Semantics(
+            button: true,
+            label: '移除文档',
+            child: GestureDetector(
+              key: const ValueKey('ask-remove-pending-doc'),
+              behavior: HitTestBehavior.opaque,
+              onTap: app.removePendingDoc,
+              child: Padding(
+                padding: const EdgeInsets.all(5),
+                child: Icon(LucideIcons.x, size: 14, color: C.text3),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildMsg(AppState app, int i) {
     final m = app.ask.messages[i];
-    final msgKey = _msgKeys.putIfAbsent(i, () => GlobalKey(debugLabel: 'ask-msg-$i'));
     if (m.role == 'ai') {
+      // 生成中（含工具调用 / 自检 / 续写）不展示复制点赞等操作栏，
+      // 避免工具调用阶段看起来像「已经输出结束」
+      final generating = app.ask.asking && i == app.ask.messages.length - 1;
       return Padding(
-        key: msgKey,
         padding: const EdgeInsets.only(bottom: 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AiTextBlock(m, note: m.note),
-            if (!m.typing && i > 0)
+            AiTextBlock(
+              m,
+              key: ObjectKey(m),
+              note: m.note,
+              onMessageLongPress: (pos) => _showMsgMenu(app, m, pos),
+            ),
+            if (!generating &&
+                !m.typing &&
+                !m.pending &&
+                !m.reasoningActive &&
+                !m.error &&
+                (m.text.trim().isNotEmpty || m.askQuestion.trim().isNotEmpty) &&
+                i > 0)
               MsgOpsRow([
                 MsgOp(LucideIcons.copy, () => app.copyMsg(m)),
-                MsgOp(LucideIcons.thumbsUp,
-                    () => app.setMsgFeedback(m, 'up'),
-                    on: m.feedback == 'up'),
-                MsgOp(LucideIcons.thumbsDown,
-                    () => app.setMsgFeedback(m, 'down'),
-                    on: m.feedback == 'down'),
-                MsgOp(LucideIcons.share, () => app.shareMsg(m)),
+                MsgOp(
+                  LucideIcons.thumbsUp,
+                  () => app.setMsgFeedback(m, 'up'),
+                  on: m.feedback == 'up',
+                ),
+                MsgOp(
+                  LucideIcons.thumbsDown,
+                  () => app.setMsgFeedback(m, 'down'),
+                  on: m.feedback == 'down',
+                ),
+                MsgOp(
+                  LucideIcons.share,
+                  () => showMessageShareSheet(context, app, m),
+                ),
               ]),
           ],
         ),
       );
     }
     return Padding(
-        key: msgKey,
-        padding: const EdgeInsets.only(bottom: 18), child: UserBubble(m));
+      padding: const EdgeInsets.only(bottom: 18),
+      child: GestureDetector(
+        key: ValueKey('user-msg-$i'),
+        behavior: HitTestBehavior.opaque,
+        onLongPressStart: (d) => _showMsgMenu(app, m, d.globalPosition),
+        child: UserBubble(m),
+      ),
+    );
+  }
+
+  /// 长按消息弹出浮动操作菜单（复制 / 节选复制 / 再发送一次 / 分享；
+  /// 开发者模式下额外提供「消息调试」）。
+  Future<void> _showMsgMenu(AppState app, ChatMsg m, Offset globalPos) async {
+    final items = <FloatingMenuItem>[
+      FloatingMenuItem(
+        id: 'copy',
+        key: const ValueKey('msg-action-copy'),
+        label: '复制内容',
+        icon: LucideIcons.copy,
+      ),
+      FloatingMenuItem(
+        id: 'select',
+        key: const ValueKey('msg-action-select'),
+        label: '节选复制',
+        icon: LucideIcons.textSelect,
+      ),
+      FloatingMenuItem(
+        id: 'resend',
+        key: const ValueKey('msg-action-resend'),
+        label: '再发送一次',
+        icon: LucideIcons.send,
+      ),
+      FloatingMenuItem(
+        id: 'share',
+        key: const ValueKey('msg-action-share'),
+        label: '分享',
+        icon: LucideIcons.share,
+      ),
+      if (app.devMode && m.role == 'ai')
+        FloatingMenuItem(
+          id: 'debug',
+          key: const ValueKey('msg-action-debug'),
+          label: '消息调试',
+          icon: LucideIcons.bug,
+        ),
+    ];
+    final action = await showFloatingMenu(
+      context,
+      globalPos,
+      items,
+      menuKey: const ValueKey('msg-action-menu'),
+      barrierLabel: '消息操作',
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'copy':
+        app.copyMsg(m);
+        break;
+      case 'select':
+        _showSelectCopy(app, m);
+        break;
+      case 'resend':
+        await app.resendMessage(m);
+        break;
+      case 'share':
+        await showMessageShareSheet(context, app, m);
+        break;
+      case 'debug':
+        app.openDevMessage(m);
+        break;
+    }
+  }
+
+  /// 节选复制：弹出可滚动选择文本的面板，长按文字选择片段后使用系统复制
+  void _showSelectCopy(AppState app, ChatMsg m) {
+    final text = m.text.trim().isNotEmpty ? m.text : app.msgPlainText(m);
+    trackModalRoute(
+      Navigator.of(context, rootNavigator: true),
+      showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (ctx) {
+          final maxH = MediaQuery.of(ctx).size.height * 0.62;
+          final bottom = MediaQuery.of(ctx).viewPadding.bottom;
+          return ScrollConfiguration(
+            behavior: const SheetScrollBehavior(),
+            child: Container(
+              key: const ValueKey('msg-select-copy-sheet'),
+              constraints: BoxConstraints(maxHeight: maxH),
+              padding: EdgeInsets.fromLTRB(18, 14, 12, 16 + bottom),
+              decoration: BoxDecoration(
+                color: C.sheetBg,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(18),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        '节选复制',
+                        style: ts(16, w: FontWeight.w700, color: C.strong),
+                      ),
+                      const Spacer(),
+                      Semantics(
+                        button: true,
+                        label: '复制全文',
+                        child: GestureDetector(
+                          key: const ValueKey('msg-select-copy-all'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            app.copyText(text, '已复制全文');
+                            Navigator.of(ctx).pop();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Text(
+                              '复制全文',
+                              style: ts(
+                                12.5,
+                                w: FontWeight.w600,
+                                color: app.accent.hex,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Semantics(
+                        button: true,
+                        label: '关闭',
+                        child: GestureDetector(
+                          key: const ValueKey('msg-select-copy-close'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => Navigator.of(ctx).pop(),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(
+                              LucideIcons.x,
+                              size: 17,
+                              color: C.text3,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text('长按下方文字选择片段，再点复制', style: ts(11.5, color: C.text3)),
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      // SelectionArea + Text 不内嵌 EditableText 的假 Scrollable，
+                      // 垂直滑动直接交给外层列表，长按文字仍可框选复制。
+                      child: SelectionArea(
+                        child: Text(
+                          text,
+                          key: const ValueKey('msg-select-copy-text'),
+                          style: ts(14.5, color: C.text, h: 1.7),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Widget _suggests(AppState app) {
     final accent = app.accent;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
-      child: LayoutBuilder(builder: (context, box) {
-        // 列宽收窄为 720 后（内容区 688），两列布局断点相应下调
-        final twoCol = box.maxWidth >= 600;
-        final itemW = twoCol ? (box.maxWidth - 10) / 2 : box.maxWidth;
-        final header = Padding(
-          padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
-          child: Text('推荐提问', style: ts(12, color: C.text3)),
-        );
-        final cards = <Widget>[
-          for (final s in kAskSuggests)
-            Semantics(
-              button: true,
-              label: '${s.tag}：${s.text}',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _closePanel();
-                  app.sendAsk(s.text);
-                },
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                  decoration: BoxDecoration(
-                    color: C.card,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: C.lineSoft),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(s.tag,
-                                style: ts(10.5,
-                                    w: FontWeight.w600, color: accent.hex)),
-                            const SizedBox(height: 4),
-                            Text(s.text,
-                                style: ts(14.5, color: C.body, h: 1.45)),
-                          ],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // 列宽收窄为 720 后（内容区 688），两列布局断点相应下调
+          final twoCol = box.maxWidth >= 600;
+          final itemW = twoCol ? (box.maxWidth - 10) / 2 : box.maxWidth;
+          final header = Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+            child: Text('推荐提问', style: ts(12, color: C.text3)),
+          );
+          final cards = <Widget>[
+            for (final s in kAskSuggests)
+              Semantics(
+                button: true,
+                label: '${s.tag}：${s.text}',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    _closePanel();
+                    app.sendAsk(s.text);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 13,
+                    ),
+                    decoration: BoxDecoration(
+                      color: C.card,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: C.lineSoft),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.tag,
+                                style: ts(
+                                  10.5,
+                                  w: FontWeight.w600,
+                                  color: accent.hex,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                s.text,
+                                style: ts(14.5, color: C.body, h: 1.45),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Icon(LucideIcons.chevronRight,
-                          size: 16, color: C.faint),
-                    ],
+                        const SizedBox(width: 10),
+                        Icon(
+                          LucideIcons.chevronRight,
+                          size: 16,
+                          color: C.faint,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-        ];
-        if (!twoCol) {
+          ];
+          if (!twoCol) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                header,
+                for (final c in cards)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 9),
+                    child: SizedBox(width: itemW, child: c),
+                  ),
+              ],
+            );
+          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               header,
-              for (final c in cards)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 9),
-                  child: SizedBox(width: itemW, child: c),
-                ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 9,
+                children: [
+                  for (final c in cards) SizedBox(width: itemW, child: c),
+                ],
+              ),
             ],
           );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            header,
-            Wrap(
-              spacing: 10,
-              runSpacing: 9,
-              children: [
-                for (final c in cards) SizedBox(width: itemW, child: c),
-              ],
-            ),
-          ],
-        );
-      }),
+        },
+      ),
     );
   }
 }

@@ -29,6 +29,11 @@ class ImeController extends ChangeNotifier {
   bool _disposed = false;
   int _querySeq = 0;
 
+  /// 正在输入的拼音临时写入输入框：锚点位置、已显示长度与内容
+  int _compStart = -1;
+  int _compShownLen = 0;
+  String _shownComposing = '';
+
   bool get visible {
     final t = _target;
     return enabled && t != null && t.mounted;
@@ -74,7 +79,7 @@ class ImeController extends ChangeNotifier {
           'a'.codeUnitAt(0) + (key.keyId - LogicalKeyboardKey.keyA.keyId));
       if (mode == 'zh' && layout == 't9') {
         // 九键布局下物理全键盘字母仍按拼音处理，直觉上更符合用户预期。
-        composing += letter;
+        _compose(composing + letter);
         _query();
       } else {
         inputLetter(letter);
@@ -184,8 +189,9 @@ class ImeController extends ChangeNotifier {
       }
     }
     if (!identical(next, _target)) {
-      _target = next;
+      // 先从旧输入框移除未上屏的拼音，再切换目标
       _resetComposition();
+      _target = next;
       if (next != null) {
         ImeEngine.instance.ensureLoaded();
       }
@@ -197,11 +203,11 @@ class ImeController extends ChangeNotifier {
     if (enabled == value) return;
     enabled = value;
     if (!value) {
+      _resetComposition();
       if (_target != null) {
         FocusManager.instance.primaryFocus?.unfocus();
       }
       _target = null;
-      _resetComposition();
       _notify();
     } else {
       ImeEngine.instance.ensureLoaded();
@@ -236,7 +242,7 @@ class ImeController extends ChangeNotifier {
   void inputLetter(String ch) {
     if (mode == 'zh') {
       if (layout == 't9') return;
-      composing += ch.toLowerCase();
+      _compose(composing + ch.toLowerCase());
       _query();
     } else if (mode == 'en') {
       final out = shift ? ch.toUpperCase() : ch.toLowerCase();
@@ -248,7 +254,7 @@ class ImeController extends ChangeNotifier {
 
   void inputDigit(String digit) {
     if (mode != 'zh' || layout != 't9') return;
-    composing += digit;
+    _compose(composing + digit);
     _query();
   }
 
@@ -284,7 +290,7 @@ class ImeController extends ChangeNotifier {
 
   void backspace() {
     if (mode == 'zh' && composing.isNotEmpty) {
-      composing = composing.substring(0, composing.length - 1);
+      _compose(composing.substring(0, composing.length - 1));
       _query();
       return;
     }
@@ -356,7 +362,7 @@ class ImeController extends ChangeNotifier {
   }
 
   void commitCandidate(String word) {
-    insertText(word);
+    _replaceComposing(word);
     _resetComposition();
     _notify();
   }
@@ -373,19 +379,37 @@ class ImeController extends ChangeNotifier {
       commitCandidate(candidates[i]);
       return;
     }
-    final raw = composing;
-    final isT9 = layout == 't9';
-    _resetComposition();
-    if (mode == 'zh' && raw.isNotEmpty && !isT9) {
-      insertText(raw);
+    if (mode == 'zh' && composing.isNotEmpty) {
+      if (layout == 't9') {
+        _removeComposingFromField();
+      } else {
+        _keepComposingTextInField();
+      }
     }
+    _resetComposition();
     _notify();
   }
 
   void hide() {
     FocusManager.instance.primaryFocus?.unfocus();
     if (_target != null) {
+      _resetComposition();
       _target = null;
+      _notify();
+    }
+  }
+
+  /// 提交当前未上屏的拼音（发送消息 / 提交批改前调用），保持输入框与状态一致。
+  void commitPending() {
+    if (composing.isEmpty) return;
+    if (mode == 'zh') {
+      if (candidates.isNotEmpty) {
+        final i = candidateIndex.clamp(0, candidates.length - 1);
+        commitCandidate(candidates[i]);
+      } else {
+        _commitFirst();
+      }
+    } else {
       _resetComposition();
       _notify();
     }
@@ -394,6 +418,10 @@ class ImeController extends ChangeNotifier {
   /* ---------------- 内部实现 ---------------- */
 
   void _resetComposition() {
+    if (_compShownLen > 0) _removeComposingFromField();
+    _compStart = -1;
+    _compShownLen = 0;
+    _shownComposing = '';
     composing = '';
     candidates = const [];
     candidateIndex = 0;
@@ -405,12 +433,131 @@ class ImeController extends ChangeNotifier {
   void _flushComposition() {
     if (mode == 'zh' && composing.isNotEmpty) {
       if (candidates.isNotEmpty) {
-        insertText(candidates.first);
-      } else if (layout != 't9') {
-        insertText(composing);
+        _replaceComposing(candidates.first);
+      } else if (layout == 't9') {
+        _removeComposingFromField();
+      } else {
+        _keepComposingTextInField();
       }
     }
     _resetComposition();
+  }
+
+  /* ---------------- 合成拼音写入输入框 ---------------- */
+
+  /// 更新正在拼写的拼音：把拼音临时插入输入框（带 composing 区间），
+  /// 使其像系统输入法一样显示在光标处而不是候选栏。
+  void _compose(String next) {
+    composing = next;
+    final et = _target;
+    if (et == null || !et.mounted) return;
+    if (next.isEmpty) {
+      _removeComposingFromField();
+      return;
+    }
+    final val = et.widget.controller.value;
+    var text = val.text;
+    var start = _compStart;
+    var oldLen = _compShownLen;
+    var valid = start >= 0 &&
+        start <= text.length &&
+        start + oldLen <= text.length &&
+        (oldLen == 0 || text.substring(start, start + oldLen) == _shownComposing);
+    if (!valid) {
+      // 首次合成，或文本框内容被外部改动：以当前光标 / 选区为插入点
+      final sel = val.selection;
+      start = (sel.isValid ? sel.start : text.length).clamp(0, text.length);
+      final end = (sel.isValid ? sel.end : text.length).clamp(start, text.length);
+      text = text.replaceRange(start, end, '');
+      oldLen = 0;
+      _compStart = start;
+    }
+    final newText = text.replaceRange(start, start + oldLen, next);
+    _compStart = start;
+    _compShownLen = next.length;
+    _shownComposing = next;
+    et.userUpdateTextEditingValue(
+      TextEditingValue(
+        text: newText,
+        selection: TextSelection.collapsed(offset: start + next.length),
+        composing: TextRange(start: start, end: start + next.length),
+      ),
+      SelectionChangedCause.keyboard,
+    );
+  }
+
+  /// 从输入框删除正在拼写的拼音（放弃合成）
+  void _removeComposingFromField() {
+    final et = _target;
+    final start = _compStart;
+    final len = _compShownLen;
+    if (et != null && et.mounted && start >= 0 && len > 0) {
+      final val = et.widget.controller.value;
+      final end = start + len;
+      if (end <= val.text.length && val.text.substring(start, end) == _shownComposing) {
+        final newText = val.text.replaceRange(start, end, '');
+        et.userUpdateTextEditingValue(
+          TextEditingValue(
+            text: newText,
+            selection: TextSelection.collapsed(offset: start),
+            composing: TextRange.empty,
+          ),
+          SelectionChangedCause.keyboard,
+        );
+      }
+    }
+    _compStart = -1;
+    _compShownLen = 0;
+    _shownComposing = '';
+  }
+
+  /// 保留输入框里的拼音字母并结束合成（无候选时原样上屏）
+  void _keepComposingTextInField() {
+    final et = _target;
+    if (et != null && et.mounted && _compStart >= 0 && _compShownLen > 0) {
+      final val = et.widget.controller.value;
+      if (val.composing.isValid && !val.composing.isCollapsed) {
+        et.userUpdateTextEditingValue(
+          TextEditingValue(
+            text: val.text,
+            selection: val.selection,
+            composing: TextRange.empty,
+          ),
+          SelectionChangedCause.keyboard,
+        );
+      }
+    }
+    _compStart = -1;
+    _compShownLen = 0;
+    _shownComposing = '';
+  }
+
+  /// 用候选词替换输入框中的拼音（若无合成文本则退化为按光标插入）
+  void _replaceComposing(String word) {
+    final et = _target;
+    var done = false;
+    final start = _compStart;
+    final len = _compShownLen;
+    if (et != null && et.mounted && start >= 0 && len > 0) {
+      final val = et.widget.controller.value;
+      final end = start + len;
+      if (end <= val.text.length && val.text.substring(start, end) == _shownComposing) {
+        final newText = val.text.replaceRange(start, end, word);
+        et.userUpdateTextEditingValue(
+          TextEditingValue(
+            text: newText,
+            selection: TextSelection.collapsed(offset: start + word.length),
+            composing: TextRange.empty,
+          ),
+          SelectionChangedCause.keyboard,
+        );
+        done = true;
+      }
+    }
+    _compStart = -1;
+    _compShownLen = 0;
+    _shownComposing = '';
+    if (!done) _insertAtCursor(word);
   }
 
   Future<void> _query() async {
@@ -436,6 +583,14 @@ class ImeController extends ChangeNotifier {
   }
 
   void insertText(String s) {
+    // 有未上屏拼音时先上屏（首选候选 / 原拼音），再插入符号或文字
+    if (mode == 'zh' && composing.isNotEmpty) {
+      _commitFirst();
+    }
+    _insertAtCursor(s);
+  }
+
+  void _insertAtCursor(String s) {
     final et = _target;
     if (et == null || !et.mounted) return;
     final ctrl = et.widget.controller;

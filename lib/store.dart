@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'models.dart';
 
 import 'store_stub.dart'
     if (dart.library.io) 'store_io.dart'
-    if (dart.library.html) 'store_web.dart' as impl;
+    if (dart.library.html) 'store_web.dart'
+    as impl;
 
 /// 跨平台存储与文件能力门面：
 /// - Android（dart:io）：走原生通道写入应用私有目录 / SAF / 相机相册
@@ -21,6 +25,13 @@ class AppStore {
   /// 仅测试注入：替代真实的相机 / 相册选择
   static Future<String?> Function(String source)? debugPickImage;
 
+  /// 仅测试注入：替代真实的文档选择（返回文件名与原始字节）
+  static Future<PickedDoc?> Function()? debugPickDocument;
+
+  /// 选择本地文档（PDF / Word / PPT / 文本 / 表格 / 电子书等）；取消时返回 null
+  static Future<PickedDoc?> pickDocument() =>
+      debugPickDocument != null ? debugPickDocument!() : impl.pickDocument();
+
   /// source: 'camera' | 'gallery'；返回 JPEG data URL，取消时返回 null
   static Future<String?> pickImage(String source) =>
       debugPickImage != null ? debugPickImage!(source) : impl.pickImage(source);
@@ -32,8 +43,17 @@ class AppStore {
   /// 导出文本文件；返回保存位置描述，取消时返回 null
   static Future<String?> exportFile(String name, String content) =>
       debugExportFile != null
-          ? debugExportFile!(name, content)
-          : impl.exportFile(name, content);
+      ? debugExportFile!(name, content)
+      : impl.exportFile(name, content);
+
+  /// 测试注入：替代浏览器端图片下载，便于验证生成图片后的保存流程
+  static Future<bool> Function(String name, Uint8List bytes)? debugDownloadImage;
+
+  /// 将 PNG 图片交给平台下载/保存（主要用于 Web 端浏览器下载；原生端返回 false）
+  static Future<bool> downloadImageBytes(String name, Uint8List bytes) =>
+      debugDownloadImage != null
+      ? debugDownloadImage!(name, bytes)
+      : impl.downloadImageBytes(name, bytes);
 
   /// 选择并读取文本文件；取消时返回 null
   static Future<String?> importFile() =>

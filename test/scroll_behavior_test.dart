@@ -1,0 +1,142 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/state.dart';
+import 'package:shixue_ai/tabs/mine.dart';
+import 'package:shixue_ai/theme.dart';
+
+bool _hasPhysics<T extends ScrollPhysics>(ScrollPhysics physics) {
+  ScrollPhysics? cur = physics;
+  while (cur != null) {
+    if (cur is T) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+Future<AppState> _boot(WidgetTester tester) async {
+  tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+  tester.view.devicePixelRatio = 2.0;
+  addTearDown(tester.view.reset);
+  final app = AppState();
+  await tester.pumpWidget(ShixueApp(app));
+  await tester.pump(const Duration(milliseconds: 350));
+  return app;
+}
+
+void main() {
+  testWidgets('除底部弹层外：页面滚动使用 iOS 回弹并移除 Android 边缘拉伸',
+      (WidgetTester tester) async {
+    final app = await _boot(tester);
+    final material = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(material.scrollBehavior, isA<AppScrollBehavior>());
+    final behavior = material.scrollBehavior!;
+    final ctx = tester.element(find.byType(MineTab));
+    expect(behavior.getScrollPhysics(ctx), isA<BouncingScrollPhysics>());
+    // 不再叠加 Android 的拉伸/荧光边缘提示
+    final child = const SizedBox.shrink();
+    final wrapped = behavior.buildOverscrollIndicator(
+      ctx,
+      child,
+      const ScrollableDetails(direction: AxisDirection.down),
+    );
+    expect(identical(wrapped, child), isTrue);
+
+    await tester.tap(find.text('我的').last);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final mine = find.byType(MineTab);
+    final scrollable = find.descendant(of: mine, matching: find.byType(Scrollable)).first;
+    final state = tester.state<ScrollableState>(scrollable);
+    expect(_hasPhysics<BouncingScrollPhysics>(state.position.physics), isTrue);
+
+    // 位于顶部继续下拉：允许越界回弹（pixels < 0），松手回到顶部
+    final gesture = await tester.startGesture(tester.getCenter(scrollable));
+    await gesture.moveBy(const Offset(0, 60));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 80));
+    await tester.pump();
+    expect(state.position.pixels, lessThan(0));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(state.position.pixels, closeTo(0, 0.01));
+
+    // 设置子页面（非底部弹层）同样使用回弹
+    app.openSheet('profile');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    final pageScrollable = find.descendant(
+      of: find.byType(Scaffold).last,
+      matching: find.byType(Scrollable),
+    );
+    expect(
+      _hasPhysics<BouncingScrollPhysics>(
+          tester.state<ScrollableState>(pageScrollable.first).position.physics),
+      isTrue,
+    );
+    app.dispose();
+  });
+
+  testWidgets('底部弹层内部保持夹紧滚动，不启用回弹', (WidgetTester tester) async {
+    final app = await _boot(tester);
+    await tester.tap(find.text('我的').last);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const ValueKey('ime-source-row')));
+    await tester.pumpAndSettle();
+    final sheetCtx = tester.element(find.text('选择系统键盘或内置输入法'));
+    final sheetPhysics =
+        ScrollConfiguration.of(sheetCtx).getScrollPhysics(sheetCtx);
+    expect(_hasPhysics<ClampingScrollPhysics>(sheetPhysics), isTrue);
+    expect(_hasPhysics<BouncingScrollPhysics>(sheetPhysics), isFalse);
+    // 弹层外仍是回弹
+    final pageCtx = tester.element(find.byType(MineTab));
+    expect(ScrollConfiguration.of(pageCtx).getScrollPhysics(pageCtx),
+        isA<BouncingScrollPhysics>());
+
+    // 关闭弹层后再打开内置输入法
+    await tester.tap(find.byKey(const ValueKey('choice-sheet-close')));
+    await tester.pumpAndSettle();
+    app.dispose();
+  });
+
+  testWidgets('底部弹层滚动行为：越界拖动停在边界，不产生回弹位移',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(MaterialApp(
+      scrollBehavior: const AppScrollBehavior(),
+      home: Scaffold(
+        body: ScrollConfiguration(
+          behavior: const SheetScrollBehavior(),
+          child: ListView.builder(
+            itemCount: 30,
+            itemBuilder: (_, i) => SizedBox(height: 48, child: Text('行 $i')),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    final scrollable = find.byType(Scrollable).first;
+    final state = tester.state<ScrollableState>(scrollable);
+    expect(_hasPhysics<ClampingScrollPhysics>(state.position.physics), isTrue);
+    expect(_hasPhysics<BouncingScrollPhysics>(state.position.physics), isFalse);
+
+    // 先确认列表可以正常滚动
+    await tester.drag(find.byType(ListView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(state.position.pixels, greaterThan(0));
+
+    // 回到顶部后继续下拉：被边界夹紧，不产生越界位移
+    state.position.jumpTo(0);
+    await tester.pump();
+    final gesture = await tester.startGesture(tester.getCenter(find.byType(ListView)));
+    await gesture.moveBy(const Offset(0, 60));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 80));
+    await tester.pump();
+    expect(state.position.pixels, 0);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(state.position.pixels, 0);
+  });
+}

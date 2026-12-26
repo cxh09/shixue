@@ -1,27 +1,31 @@
 import 'dart:convert';
 
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'transitions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'html_probe.dart';
 import 'ime/ime_host.dart';
 import 'responsive.dart';
 import 'shell.dart';
 import 'store.dart';
 import 'state.dart';
+import 'web_font.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // 仅保留实际使用的 Lucide 图标字形，避免把 7 套字重字库整体打进包体
   LucideIcons.forceCompileTimeTreeShaking();
   if (kIsWeb) {
     // Web 端常驻开启语义树：读屏可用，同时便于无障碍与自动化访问
     SemanticsBinding.instance.ensureSemantics();
+    // 本地字体先就位：避免 CanvasKit 运行时去 fonts.gstatic.com 拉取大量字体分片
+    await loadWebFonts();
   }
   // 方向策略在首帧拿到真实窗口尺寸后由 _OrientationGate 设置
   // （启动早期 platformDispatcher.views 的尺寸可能尚未就绪）。
@@ -39,98 +43,143 @@ void main() {
   runApp(ShixueApp(app));
 }
 
-class ShixueApp extends StatelessWidget {
+class ShixueApp extends StatefulWidget {
   final AppState app;
   const ShixueApp(this.app, {Key? key}) : super(key: key);
 
   @override
+  State<ShixueApp> createState() => _ShixueAppState();
+}
+
+/// 只在明暗主题真正变化时重建 MaterialApp：
+/// 流式输出时 AppState 每 40ms 通知一次，若整棵 MaterialApp 都跟着重建，
+/// 主题、路由、页面全部反复构建，Web/低端机会明显卡顿。
+/// 页面数据由 AppScope（InheritedNotifier）按需局部刷新。
+class _ShixueAppState extends State<ShixueApp> {
+  late bool _dark;
+
+  @override
+  void initState() {
+    super.initState();
+    _dark = widget.app.isDark;
+    widget.app.addListener(_onApp);
+  }
+
+  @override
+  void didUpdateWidget(ShixueApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.app, widget.app)) {
+      oldWidget.app.removeListener(_onApp);
+      _dark = widget.app.isDark;
+      widget.app.addListener(_onApp);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.app.removeListener(_onApp);
+    super.dispose();
+  }
+
+  void _onApp() {
+    final d = widget.app.isDark;
+    if (d != _dark && mounted) setState(() => _dark = d);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: app,
-      builder: (_, __) {
-        final dark = app.isDark;
-        C.setDark(dark);
-        final accent = app.accent;
-        final bg = C.bg;
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-        SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-          statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-          // 关闭系统状态栏/导航栏的对比度蒙层，避免顶部出现灰色底色，保持沉浸式
-          systemStatusBarContrastEnforced: false,
-          systemNavigationBarColor: bg,
-          systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-          systemNavigationBarContrastEnforced: false,
-        ));
-        return MaterialApp(
-          title: '拾学 AI',
-          debugShowCheckedModeBanner: false,
-          theme: applyTDesignTheme(ThemeData(
+    final app = widget.app;
+    final dark = _dark;
+    C.setDark(dark);
+    final accent = app.accent;
+    final bg = C.bg;
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(appSystemUiStyle(dark: dark, bg: bg));
+    return MaterialApp(
+      title: '拾学 AI',
+      debugShowCheckedModeBanner: false,
+      // 除底部弹层外，所有滚动区域统一使用 iOS 回弹效果
+      scrollBehavior: const AppScrollBehavior(),
+      theme: applyTDesignTheme(
+        ThemeData(
+          fontFamily: kFont,
+          brightness: dark ? Brightness.dark : Brightness.light,
+          scaffoldBackgroundColor: bg,
+          canvasColor: C.card,
+          primaryColor: accent.hex,
+          colorScheme: ColorScheme(
             brightness: dark ? Brightness.dark : Brightness.light,
-            scaffoldBackgroundColor: bg,
-            canvasColor: C.card,
-            primaryColor: accent.hex,
-            colorScheme: ColorScheme(
-              brightness: dark ? Brightness.dark : Brightness.light,
-              primary: accent.hex,
-              onPrimary: accent.ink,
-              secondary: accent.hex,
-              onSecondary: accent.ink,
-              surface: C.card,
-              onSurface: C.text,
-              background: bg,
-              onBackground: C.text,
-              error: C.red,
-              onError: Colors.white,
-            ),
-            textSelectionTheme: TextSelectionThemeData(
-              cursorColor: accent.hex,
-              selectionColor: accent.a(0.35),
-              selectionHandleColor: accent.hex,
-            ),
-            splashColor: Colors.transparent,
-            highlightColor: accent.a(0.08),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            // 新版 Flutter 内置的 Fade Forwards 页面转场（替代旧版 Zoom 缩放）；
-            // 底部 Tab 切换动画由 RootTabs 独立实现，不受此配置影响。
-            pageTransitionsTheme: const PageTransitionsTheme(
-              builders: {
-                TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-                TargetPlatform.fuchsia: FadeForwardsPageTransitionsBuilder(),
-                TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
-                TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
-                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-                TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
-              },
-            ),
-          ), dark: dark),
-          // 全局消除 half-leading：TextStyle.height 会把额外行高推到首行 ascent 上方，
-          // 使单行文字在居中容器（标题、按钮、键盘按键、统计数字等）里视觉偏上。
-          // 用 merge 继承 MaterialApp 已有的文字样式，只覆盖 textHeightBehavior，
-          // 让 height 仅影响行间距、不再推挤字形——一处配置覆盖全应用所有文字。
-          builder: (context, child) => DefaultTextStyle.merge(
+            primary: accent.hex,
+            onPrimary: accent.ink,
+            secondary: accent.hex,
+            onSecondary: accent.ink,
+            surface: C.card,
+            onSurface: C.text,
+            background: bg,
+            onBackground: C.text,
+            error: C.red,
+            onError: Colors.white,
+          ),
+          textSelectionTheme: TextSelectionThemeData(
+            cursorColor: accent.hex,
+            selectionColor: accent.a(0.35),
+            selectionHandleColor: accent.hex,
+          ),
+          splashColor: Colors.transparent,
+          highlightColor: accent.a(0.08),
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          // 视差侧滑返回：左边缘右滑当前页 1:1 跟手、底层旧页 0.3× 视差从暗变亮；
+          // 应用内页面路由由 ParallaxBackPage 直接绑定，此处同步覆盖主题默认路由。
+          // 底部 Tab 切换动画由 RootTabs 独立实现，不受此配置影响。
+          pageTransitionsTheme: const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: ParallaxBackPageTransitionsBuilder(),
+              TargetPlatform.fuchsia: ParallaxBackPageTransitionsBuilder(),
+              TargetPlatform.linux: ParallaxBackPageTransitionsBuilder(),
+              TargetPlatform.windows: ParallaxBackPageTransitionsBuilder(),
+              TargetPlatform.iOS: ParallaxBackPageTransitionsBuilder(),
+              TargetPlatform.macOS: ParallaxBackPageTransitionsBuilder(),
+            },
+          ),
+        ),
+        dark: dark,
+      ),
+      // 全局消除 half-leading：TextStyle.height 会把额外行高推到首行 ascent 上方，
+      // 使单行文字在居中容器（标题、按钮、键盘按键、统计数字等）里视觉偏上。
+      // 用 merge 继承 MaterialApp 已有的文字样式，只覆盖 textHeightBehavior，
+      // 让 height 仅影响行间距、不再推挤字形——一处配置覆盖全应用所有文字。
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        // 全局 UI 字号放大 20%：只放大文字本身，不放大容器尺寸、内边距与间距。
+        // 系统字体缩放比例仍生效（在系统缩放基础上再乘 1.2）。
+        final scaledMq = mq.copyWith(
+          textScaler: TextScaler.linear(mq.textScaler.scale(1) * 1.1),
+        );
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: appSystemUiStyle(dark: dark, bg: bg),
+          child: DefaultTextStyle.merge(
             textHeightBehavior: const TextHeightBehavior(
               applyHeightToFirstAscent: false,
               applyHeightToLastDescent: false,
             ),
-            child: ImeHost(
-              app: app,
-              child: child ?? const SizedBox.shrink(),
-            ),
-          ),
-          home: AppScope(
-            app: app,
-            child: _OrientationGate(
-              child: _WebFrame(child: Shell(key: ValueKey(dark))),
+            child: MediaQuery(
+              data: scaledMq,
+              child: mountHtmlProbe(
+                ImeHost(app: app, child: child ?? const SizedBox.shrink()),
+              ),
             ),
           ),
         );
       },
+      home: AppScope(
+        app: app,
+        child: _OrientationGate(
+          child: _WebFrame(child: Shell(key: ValueKey(dark))),
+        ),
+      ),
     );
   }
 }
-
 
 /// 首帧拿到真实 MediaQuery 尺寸后再锁定方向：
 /// 手机维持竖屏；平板锁定横屏（左右横屏均可），以启用宽屏布局。
@@ -153,12 +202,14 @@ class _OrientationGateState extends State<_OrientationGate> {
     final tablet = size.shortestSide >= kTabletMinShortestSide;
     if (tablet == _tablet) return;
     _tablet = tablet;
-    SystemChrome.setPreferredOrientations(tablet
-        ? const [
-            DeviceOrientation.landscapeLeft,
-            DeviceOrientation.landscapeRight,
-          ]
-        : const [DeviceOrientation.portraitUp]);
+    SystemChrome.setPreferredOrientations(
+      tablet
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ]
+          : const [DeviceOrientation.portraitUp],
+    );
   }
 
   @override
@@ -182,7 +233,10 @@ class _WebFrame extends StatelessWidget {
           width: w,
           height: mq.size.height,
           decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: C.hairline), right: BorderSide(color: C.hairline)),
+            border: Border(
+              left: BorderSide(color: C.hairline),
+              right: BorderSide(color: C.hairline),
+            ),
           ),
           child: MediaQuery(
             data: mq.copyWith(size: Size(w, mq.size.height)),

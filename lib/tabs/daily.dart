@@ -78,6 +78,8 @@ class DailyTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 订阅全局状态：切到每日页后，分段切换与每日题更新即时刷新
+    final app = AppScope.of(context);
     return MaxWidthFrame(
       maxWidth: kPageMaxWidth,
       child: Column(
@@ -184,7 +186,7 @@ class DailyTab extends StatelessWidget {
               Text('今日推荐', style: ts(16, w: FontWeight.w700, color: C.strong)),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(ai ? 'AI 生成 · 3 题' : '根据 Memory 挑选 · 3 题', style: ts(11.5, color: C.text3)),
+                child: Text(ai ? 'AI 生成 · 3 题' : '依据记忆记录挑选 · 3 题', style: ts(11.5, color: C.text3)),
               ),
               _refreshBtn(),
             ],
@@ -211,7 +213,7 @@ class DailyTab extends StatelessWidget {
         }),
         Padding(
           padding: const EdgeInsets.only(top: 14, bottom: 10),
-          child: Text('AI 输出仅供学习参考，分数不代表真实考试成绩', textAlign: TextAlign.center, style: ts(11, color: C.faint)),
+          child: Text('AI 内容仅供学习参考，分数不代表实际考试成绩', textAlign: TextAlign.center, style: ts(11, color: C.faint)),
         ),
       ],
     );
@@ -362,7 +364,7 @@ class DailyTab extends StatelessWidget {
           const SizedBox(height: 10),
           Text('暂无薄弱点', textAlign: TextAlign.center, style: ts(15, w: FontWeight.w600, color: C.soft)),
           const SizedBox(height: 6),
-          Text('完成一次批改后，这里会出现需要重点复习的知识点',
+          Text('完成批改后，将在此显示需重点复习的知识点',
               textAlign: TextAlign.center, style: ts(12.5, color: C.text3, h: 1.65)),
         ],
       );

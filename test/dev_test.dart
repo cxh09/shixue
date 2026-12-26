@@ -24,9 +24,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     await tester.tap(find.text('关于软件'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
     expect(app.sheet, 'about');
-    expect(find.text('v1.8.8'), findsOneWidget);
+    expect(find.text('v$kAppVersion'), findsOneWidget);
     expect(find.text('com.cxh09.shixue'), findsOneWidget);
     // 页面不再展示解锁提示文案；未开启开发者选项时不展示该入口行
     expect(find.textContaining('版本号 7 次'), findsNothing);
@@ -40,7 +41,7 @@ void main() {
     }
     // 第 4 次短按后给出剩余次数提示，但尚未开启
     expect(app.devMode, isFalse);
-    expect(app.toast.text, contains('再点击 3 次即可开启开发者选项'));
+    expect(app.toast.text, '还需点击3次');
     for (var i = 0; i < 2; i++) {
       await tester.tap(version);
       await tester.pump(const Duration(milliseconds: 80));
@@ -51,12 +52,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.devMode, isFalse);
     expect(find.text('开发者选项'), findsWidgets);
+    expect(find.text('开启后可查看请求日志并调试 AI 回复'), findsOneWidget);
     expect(find.byKey(const ValueKey('choice-sheet-confirm')), findsOneWidget);
-    // 默认选中「开启」，确认后才真正开启
+    // 默认选中「关闭」：确认后保持关闭状态
+    final indicator = tester.widget<AnimatedPositioned>(
+        find.byKey(const ValueKey('button-strip-indicator')));
+    expect(indicator.left, 0);
+    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
+    await tester.pumpAndSettle();
+    expect(app.devMode, isFalse);
+    // 再次触发并改选「开启」，确认后才真正开启
+    for (var i = 0; i < 7; i++) {
+      await tester.tap(version);
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开启'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
     await tester.pumpAndSettle();
     expect(app.devMode, isTrue);
-    expect(app.toast.text, contains('开发者选项已开启'));
+    expect(app.toast.text, contains('开发者已开启'));
     // 开启后才出现「开发者选项 / 已开启」入口行
     expect(find.text('开发者选项'), findsWidgets);
     expect(find.text('已开启'), findsWidgets);
@@ -65,7 +81,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 700));
     expect(app.sheet, 'dev');
     expect(find.text('请求日志'), findsOneWidget);
-    expect(find.text('性能浮层（FPS）'), findsOneWidget);
+    expect(find.text('演示模式'), findsOneWidget);
+    expect(find.text('性能监控浮窗'), findsOneWidget);
+    expect(find.text('复制最近一条日志'), findsNothing);
 
     app.dispose();
   });
@@ -95,6 +113,11 @@ void main() {
     expect(find.byType(AskTab), findsOneWidget);
 
     await tester.longPress(find.byKey(ValueKey('ai-dev-${log.id}')));
+    await tester.pump(const Duration(milliseconds: 200));
+    // 长按先弹出消息操作菜单，开发者模式下提供「消息调试」入口
+    expect(find.byKey(const ValueKey('msg-action-menu')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('msg-action-debug')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
     expect(app.sheet, 'devMsg');
     expect(find.text('消息调试'), findsWidgets);
@@ -102,6 +125,7 @@ void main() {
     expect(find.textContaining('对话请求'), findsWidgets);
 
     await tester.tap(find.textContaining('对话请求').last);
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 700));
     expect(app.sheet, 'devLog');
     expect(find.text('请求详情'), findsOneWidget);

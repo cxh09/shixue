@@ -48,9 +48,9 @@ void main() {
     await tester.tap(find.text('外观模式'));
     await settle(tester);
 
-    // 弹出的是底部选择面板（含分段按钮条），左上角收起、右上角确认，且不再显示副标题说明
+    // 弹出的是底部选择面板（含分段按钮条），左上角收起、右上角确认，不显示副标题
     expect(find.byType(ButtonStrip), findsOneWidget);
-    expect(find.text('选择你喜欢的界面外观'), findsNothing);
+    expect(find.text('选择界面明暗外观，可跟随系统'), findsNothing);
     expect(find.byKey(const ValueKey('choice-sheet-close')), findsOneWidget);
     expect(find.byKey(const ValueKey('choice-sheet-confirm')), findsOneWidget);
     expect(app.isDark, isTrue);
@@ -178,6 +178,7 @@ void main() {
       (WidgetTester tester) async {
     final app = await boot(tester);
     app.goCorrect('single');
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 420));
     expect(app.correctMode, 'single');
 
@@ -204,6 +205,7 @@ void main() {
   testWidgets('面板打开时系统返回键先关闭面板，不穿透到后面的页面', (WidgetTester tester) async {
     final app = await boot(tester);
     app.goCorrect('single');
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 420));
     expect(app.correctView, isNot('idle'));
 

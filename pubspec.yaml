@@ -15,7 +15,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.8.8+49
+version: 1.6.7+157
 
 environment:
   sdk: ">=3.8.0 <4.0.0"
@@ -35,6 +35,7 @@ dependencies:
   shimmer: ^3.0.0
   flutter_slidable: ^3.1.2
   flutter_markdown: ^0.6.14
+  markdown: ^7.4.0
   # 语音转文字：录音后上传腾讯云一句话识别（见 lib/tencent_asr.dart）
   record: ^6.2.1
   crypto: ^3.0.3
@@ -43,7 +44,13 @@ dependencies:
   mobile_scanner: ^5.2.3
   url_launcher: ^6.3.1
   tdesign_flutter: ^1.1.2
+  flutter_math_fork: ^0.7.4
+  math_expressions: ^3.2.1
+  # 应用内运行 AI 输出的 HTML 项目（Android 系统 WebView）
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -54,7 +61,6 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^4.0.0
-
 dependency_overrides:
   # record_android 1.5.2 使用了新版 Flutter 的 flutter.compileSdkVersion 写法，
   # 当前 Flutter 3.24 的 Gradle 插件未向插件子工程注入 flutter 扩展；
@@ -77,6 +83,8 @@ flutter:
   assets:
     # 内置输入法「完整词库」（由 tool/ime/convert_fcitx_dict.js 转换生成）
     - assets/ime/full_dict.bin.gz
+    # 「云游二高」小程序图标（页面本体已改为在线访问，不再内置离线资源）
+    - assets/moyu_emblem.png
 
   # assets:
   #   - images/a_dot_burr.jpeg

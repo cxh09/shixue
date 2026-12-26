@@ -38,13 +38,15 @@ class DrawerSwipeArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = DrawerDragScope.maybeOf(context);
-    if (scope == null || !scope.enabled) return child;
+    final enabled = scope != null && scope.enabled;
+    // 始终保留同一层 GestureDetector 结构：进入二级页面/子页面时只置空回调，
+    // 不能改变包裹层级，否则子树会被重建，列表滚动位置会丢失回到顶部。
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragStart: scope.onStart,
-      onHorizontalDragUpdate: scope.onUpdate,
-      onHorizontalDragEnd: scope.onEnd,
-      onHorizontalDragCancel: scope.onCancel,
+      onHorizontalDragStart: enabled ? scope.onStart : null,
+      onHorizontalDragUpdate: enabled ? scope.onUpdate : null,
+      onHorizontalDragEnd: enabled ? scope.onEnd : null,
+      onHorizontalDragCancel: enabled ? scope.onCancel : null,
       child: child,
     );
   }

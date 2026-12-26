@@ -17,7 +17,7 @@ Future<AppState> _freshApp() async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('抽屉内容按 Tab 区分：答疑是对话记录，批改是批改记录', () async {
+  test('抽屉内容按 Tab 区分：答疑是会话列表，批改是批改记录', () async {
     final app = await _freshApp();
     app.ask.messages = [
       ChatMsg(role: 'ai', text: '你好'),
@@ -34,17 +34,23 @@ void main() {
     ];
 
     expect(app.tab, 'ask');
-    expect(app.askRecords.length, 1);
-    expect(app.askRecords.first.question, contains('单调性'));
-    expect(app.askRecords.first.answer, contains('先求导'));
+    expect(app.askSessionList.length, 1);
+    expect(app.askSessionList.first.title, contains('单调性'));
+    expect(app.askSessionList.first.preview, contains('先求导'));
 
-    app.openAskRecord(1);
+    // 新建会话后旧会话仍保留，可切回
+    final oldId = app.askSessionList.first.id;
+    app.newAskSession();
+    expect(app.ask.messages.length, 1);
+    expect(app.askSessionList.length, 1);
+    app.openAskSession(oldId);
+    expect(app.ask.messages.length, 3);
     expect(app.tab, 'ask');
-    expect(app.ask.focusIndex, 1);
 
     app.switchTab('correct');
-    expect(app.ask.focusIndex, -1);
     expect(app.history.length, 1);
+    // 等待异步落盘完成，避免与下一个用例的清库互相覆盖
+    await Future<void>.delayed(const Duration(milliseconds: 60));
     app.dispose();
   });
 
@@ -78,8 +84,9 @@ void main() {
     expect(r.weakPoints, ['导数符号判断']);
   });
 
-  test('离线示例不写入统计、历史与薄弱点', () async {
+  test('演示模式下离线示例不写入统计、历史与薄弱点', () async {
     final app = await _freshApp();
+    app.settings.demoMode = true;
     app.goCorrect('single');
     app.fillSampleForCurrent();
     await app.runSingle();

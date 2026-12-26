@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'models.dart';
+import 'perf.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -166,13 +169,24 @@ class AboutSheet extends StatelessWidget {
                 width: 56,
                 height: 56,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: app.accent.hex, borderRadius: BorderRadius.circular(17)),
-                child: Text('拾',
-                    style: ts(26, w: FontWeight.w700, color: app.accent.ink)
-                        .copyWith(fontFamily: 'serif')),
+                decoration: BoxDecoration(
+                  color: app.accent.hex,
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: Text(
+                  '拾',
+                  style: ts(
+                    26,
+                    w: FontWeight.w700,
+                    color: app.accent.ink,
+                  ).copyWith(fontFamily: 'serif'),
+                ),
               ),
               const SizedBox(height: 12),
-              Text('拾学 AI', style: ts(19, w: FontWeight.w700, color: C.strong)),
+              Text(
+                '拾学 AI',
+                style: ts(19, w: FontWeight.w700, color: C.strong),
+              ),
               const SizedBox(height: 4),
               Text('错题批改 · 学习伙伴', style: ts(12, color: C.text2)),
             ],
@@ -188,21 +202,27 @@ class AboutSheet extends StatelessWidget {
                 title: '版本号',
                 value: 'v$kAppVersion',
                 trailing: LucideIcons.chevronsUpDown,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                rippleRadius: const BorderRadius.vertical(
+                  top: Radius.circular(18),
+                ),
                 ripple: true,
                 onTap: () async {
                   if (!app.tapVersion()) return;
                   final v = await showChoiceSheet(
                     context,
                     title: '开发者选项',
+                    subtitle: '开启后可查看请求日志并调试 AI 回复',
                     options: const [
                       MapEntry('关闭', 'off'),
                       MapEntry('开启', 'on'),
                     ],
-                    value: 'on',
+                    value: app.devMode ? 'on' : 'off',
                   );
-                  if (v == 'on') app.toggleDevMode(value: true);
+                  if (v != null) app.toggleDevMode(value: v == 'on');
                 },
               ),
               const Padding(
@@ -213,7 +233,10 @@ class AboutSheet extends StatelessWidget {
                 icon: LucideIcons.package,
                 title: '包名',
                 value: 'com.cxh09.shixue',
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
               ),
               // 未开启开发者选项时不展示该入口
               if (app.devMode) ...[
@@ -227,8 +250,13 @@ class AboutSheet extends StatelessWidget {
                   title: '开发者选项',
                   value: '已开启',
                   trailing: LucideIcons.chevronRight,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                  rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
+                  rippleRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(18),
+                  ),
                   ripple: true,
                   onTap: () => app.openSheet('dev'),
                 ),
@@ -240,7 +268,7 @@ class AboutSheet extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
             child: Text(
-              '开启后可查看请求日志、长按 AI 回复查看调试信息。',
+              '开启后可查看请求日志，并长按 AI 回复查看调试信息。',
               style: ts(11.5, color: app.accent.soft, h: 1.6),
             ),
           ),
@@ -267,8 +295,13 @@ class DevSheet extends StatelessWidget {
                 title: '请求日志',
                 value: '${app.devLogs.length} 条',
                 trailing: LucideIcons.chevronRight,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                rippleRadius: const BorderRadius.vertical(
+                  top: Radius.circular(18),
+                ),
                 ripple: true,
                 onTap: () => app.openSheet('devLogs'),
               ),
@@ -277,17 +310,52 @@ class DevSheet extends StatelessWidget {
                 child: Divider1(),
               ),
               ListRow(
-                icon: LucideIcons.activity,
-                title: '性能浮层（FPS）',
-                value: app.devFps ? '已开启' : '已关闭',
+                key: const ValueKey('dev-demo-row'),
+                icon: LucideIcons.flaskConical,
+                title: '演示模式',
+                value: app.demoMode ? '已开启' : '已关闭',
+                valueColor: app.demoMode ? app.accent.soft : null,
                 trailing: LucideIcons.chevronsUpDown,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
                 ripple: true,
                 onTap: () async {
                   final v = await showChoiceSheet(
                     context,
-                    title: '性能浮层（FPS）',
-                    subtitle: '开启后，左上角会固定一个fps浮窗。',
+                    title: '演示模式',
+                    subtitle: '未接入模型或请求失败时使用本地示例数据，仅用于开发调试',
+                    options: const [
+                      MapEntry('关闭', 'off'),
+                      MapEntry('开启', 'on'),
+                    ],
+                    value: app.demoMode ? 'on' : 'off',
+                  );
+                  if (v != null) app.setDemoMode(v == 'on');
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              ListRow(
+                key: const ValueKey('dev-perf-row'),
+                icon: LucideIcons.gauge,
+                title: '性能监控浮窗',
+                value: app.devFps ? '已开启' : '已关闭',
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                ripple: true,
+                onTap: () async {
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '性能监控浮窗',
+                    subtitle:
+                        '实时显示 FPS、CPU / GPU 与内存分解：整机 CPU 受限时直接显示本应用占用，内存按本应用 / 其他应用和系统 / 空闲三色横条展示具体大小；不开放 GPU 节点时按光栅耗时估算（带 ~）',
                     options: const [
                       MapEntry('关闭', 'off'),
                       MapEntry('开启', 'on'),
@@ -302,13 +370,31 @@ class DevSheet extends StatelessWidget {
                 child: Divider1(),
               ),
               ListRow(
-                icon: LucideIcons.clipboardCopy,
-                title: '复制最近一条日志',
-                value: '密钥已脱敏',
-                trailing: LucideIcons.chevronRight,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                key: const ValueKey('dev-perf-compact-row'),
+                icon: LucideIcons.minimize2,
+                title: '紧凑模式',
+                value: app.devPerfCompact ? '已开启' : '已关闭',
+                valueColor: app.devPerfCompact ? app.accent.soft : null,
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
                 ripple: true,
-                onTap: () => app.copyDevLog(),
+                onTap: () async {
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '紧凑模式',
+                    subtitle:
+                        '开启后性能监控浮窗缩小为精简布局（FPS 单独一行，CPU 与 GPU 百分比同一行，内存显示本应用使用量），减少屏幕遮挡；双击浮窗即可切换紧凑 / 标准模式，设置会保留',
+                    options: const [
+                      MapEntry('关闭（标准浮窗）', 'off'),
+                      MapEntry('开启（迷你浮窗）', 'on'),
+                    ],
+                    value: app.devPerfCompact ? 'on' : 'off',
+                  );
+                  if (v != null) app.setDevPerfCompact(v == 'on');
+                },
               ),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16),
@@ -319,8 +405,13 @@ class DevSheet extends StatelessWidget {
                 title: '清空请求日志',
                 value: app.devLogs.isEmpty ? '暂无' : '${app.devLogs.length} 条',
                 trailing: LucideIcons.chevronRight,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                rippleRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(18),
+                ),
                 ripple: true,
                 onTap: app.clearDevLogs,
               ),
@@ -335,8 +426,13 @@ class DevSheet extends StatelessWidget {
                 icon: LucideIcons.monitor,
                 title: '设备检测',
                 trailing: LucideIcons.chevronRight,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                rippleRadius: const BorderRadius.vertical(
+                  top: Radius.circular(18),
+                ),
                 ripple: true,
                 onTap: () => app.openSheet('device'),
               ),
@@ -350,13 +446,19 @@ class DevSheet extends StatelessWidget {
                 value: app.devMode ? '已开启' : '已关闭',
                 danger: true,
                 trailing: LucideIcons.chevronsUpDown,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                rippleRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                rippleRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(18),
+                ),
                 ripple: true,
                 onTap: () async {
                   final v = await showChoiceSheet(
                     context,
                     title: '开发者选项',
+                    subtitle: '开启后可查看请求日志并调试 AI 回复',
                     options: const [
                       MapEntry('关闭', 'off'),
                       MapEntry('开启', 'on'),
@@ -372,7 +474,7 @@ class DevSheet extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
           child: Text(
-            '提示：开启后长按任意 AI 回复，可查看这条回复对应的请求与响应。',
+            '开启后长按 AI 回复，可查看该回复对应的请求与响应。',
             style: ts(11.5, color: C.text3, h: 1.6),
           ),
         ),
@@ -393,8 +495,11 @@ class DevLogsSheet extends StatelessWidget {
         if (app.devLogs.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 60),
-            child: Text('暂无请求日志。开启开发者选项后发起一次 AI 请求即可记录。',
-                textAlign: TextAlign.center, style: ts(12.5, color: C.text3, h: 1.7)),
+            child: Text(
+              '暂无请求日志。开启开发者选项并发起一次 AI 请求后将自动记录。',
+              textAlign: TextAlign.center,
+              style: ts(12.5, color: C.text3, h: 1.7),
+            ),
           )
         else
           for (final log in app.devLogs)
@@ -413,27 +518,41 @@ class DevLogsSheet extends StatelessWidget {
                 child: Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
-                        color: log.ok ? app.accent.a(0.14) : const Color(0x22FF5E57),
+                        color: log.ok
+                            ? app.accent.a(0.14)
+                            : const Color(0x22FF5E57),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Text(log.ok ? '成功' : '失败',
-                          style: ts(10.5, w: FontWeight.w700,
-                              color: log.ok ? app.accent.soft : C.redSoft)),
+                      child: Text(
+                        log.ok ? '成功' : '失败',
+                        style: ts(
+                          10.5,
+                          w: FontWeight.w700,
+                          color: log.ok ? app.accent.soft : C.redSoft,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${log.tag} · ${log.method}',
-                              style: ts(13.5, w: FontWeight.w600, color: C.text)),
+                          Text(
+                            '${log.tag} · ${log.method}',
+                            style: ts(13.5, w: FontWeight.w600, color: C.text),
+                          ),
                           const SizedBox(height: 3),
-                          Text('${log.timeLabel} · ${log.status == 0 ? log.error : log.status} · ${log.ms}ms',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ts(11, color: C.text3)),
+                          Text(
+                            '${log.timeLabel} · ${log.status == 0 ? log.error : log.status} · ${log.ms}ms',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ts(11, color: C.text3),
+                          ),
                         ],
                       ),
                     ),
@@ -445,7 +564,9 @@ class DevLogsSheet extends StatelessWidget {
         const SizedBox(height: 4),
         Row(
           children: [
-            Expanded(child: CtaBtn('复制全部', ghost: true, onTap: app.copyAllDevLogs)),
+            Expanded(
+              child: CtaBtn('复制全部', ghost: true, onTap: app.copyAllDevLogs),
+            ),
             const SizedBox(width: 10),
             Expanded(child: CtaBtn('清空日志', onTap: app.clearDevLogs)),
           ],
@@ -474,8 +595,11 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
     if (log == null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Text('这条日志已不存在（可能被清空）',
-            textAlign: TextAlign.center, style: ts(12.5, color: C.text3)),
+        child: Text(
+          '该日志已不存在，可能已被清空',
+          textAlign: TextAlign.center,
+          style: ts(12.5, color: C.text3),
+        ),
       );
     }
     return Column(
@@ -484,16 +608,31 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
         Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(color: C.fill, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(
+            color: C.fill,
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${log.tag} · ${log.method}', style: ts(15, w: FontWeight.w700, color: C.strong)),
+              Text(
+                '${log.tag} · ${log.method}',
+                style: ts(15, w: FontWeight.w700, color: C.strong),
+              ),
               const SizedBox(height: 5),
-              Text(log.url, style: ts(11, color: app.accent.soft, h: 1.5).copyWith(fontFamily: 'monospace')),
+              Text(
+                log.url,
+                style: ts(
+                  11,
+                  color: app.accent.soft,
+                  h: 1.5,
+                ).copyWith(fontFamily: 'monospace'),
+              ),
               const SizedBox(height: 5),
-              Text('${log.timeLabel} · 状态 ${log.status == 0 ? log.error : log.status} · ${log.ms}ms',
-                  style: ts(11.5, color: C.text2)),
+              Text(
+                '${log.timeLabel} · 状态 ${log.status == 0 ? log.error : log.status} · ${log.ms}ms',
+                style: ts(11.5, color: C.text2),
+              ),
             ],
           ),
         ),
@@ -501,8 +640,11 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
         _block('请求体', log.request),
         _responseBlock('响应数据', log.response.isEmpty ? log.error : log.response),
         const SizedBox(height: 4),
-        CtaBtn('复制完整日志（密钥已脱敏）',
-            ghost: true, onTap: () => app.copyDevLog(log.id)),
+        CtaBtn(
+          '复制完整日志（密钥已脱敏）',
+          ghost: true,
+          onTap: () => app.copyDevLog(log.id),
+        ),
       ],
     );
   }
@@ -519,11 +661,18 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: ts(12.5, w: FontWeight.w700, color: widget.app.accent.soft)),
+          Text(
+            label,
+            style: ts(12.5, w: FontWeight.w700, color: widget.app.accent.soft),
+          ),
           const SizedBox(height: 8),
           SelectableText(
             text.isEmpty ? '（空）' : text,
-            style: ts(11, color: C.body, h: 1.6).copyWith(fontFamily: 'monospace'),
+            style: ts(
+              11,
+              color: C.body,
+              h: 1.6,
+            ).copyWith(fontFamily: 'monospace'),
           ),
         ],
       ),
@@ -550,7 +699,10 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
         children: [
           Row(
             children: [
-              Text(label, style: ts(12.5, w: FontWeight.w700, color: app.accent.soft)),
+              Text(
+                label,
+                style: ts(12.5, w: FontWeight.w700, color: app.accent.soft),
+              ),
               const Spacer(),
               GestureDetector(
                 key: const ValueKey('dev-response-view'),
@@ -559,25 +711,41 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
                   final v = await showChoiceSheet(
                     context,
                     title: '响应数据展示方式',
+                    subtitle: '选择响应数据的呈现格式',
                     options: const [
                       MapEntry('整合内容', 'merged'),
                       MapEntry('原始数据', 'raw'),
                     ],
                     value: _responseView,
-                    iconOf: (v) => v == 'merged' ? LucideIcons.sparkles : LucideIcons.braces,
+                    iconOf: (v) => v == 'merged'
+                        ? LucideIcons.sparkles
+                        : LucideIcons.braces,
                   );
                   if (v != null && mounted) setState(() => _responseView = v);
                 },
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(merged ? LucideIcons.sparkles : LucideIcons.braces,
-                        size: 14, color: app.accent.soft),
+                    Icon(
+                      merged ? LucideIcons.sparkles : LucideIcons.braces,
+                      size: 14,
+                      color: app.accent.soft,
+                    ),
                     const SizedBox(width: 4),
-                    Text(viewLabel,
-                        style: ts(11.5, w: FontWeight.w600, color: app.accent.soft)),
+                    Text(
+                      viewLabel,
+                      style: ts(
+                        11.5,
+                        w: FontWeight.w600,
+                        color: app.accent.soft,
+                      ),
+                    ),
                     const SizedBox(width: 2),
-                    Icon(LucideIcons.chevronsUpDown, size: 12, color: app.accent.soft),
+                    Icon(
+                      LucideIcons.chevronsUpDown,
+                      size: 12,
+                      color: app.accent.soft,
+                    ),
                   ],
                 ),
               ),
@@ -586,7 +754,10 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
           const SizedBox(height: 8),
           if (merged) ...[
             if (parsed.reasoning.trim().isNotEmpty) ...[
-              Text('思考过程', style: ts(11, w: FontWeight.w700, color: C.text3)),
+              Text(
+                '思考过程',
+                style: ts(11, w: FontWeight.w700, color: C.text3),
+              ),
               const SizedBox(height: 4),
               SelectableText(
                 parsed.reasoning.trim(),
@@ -596,7 +767,10 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
               const SizedBox(height: 10),
             ],
             if (parsed.answer.trim().isNotEmpty) ...[
-              Text('回答内容', style: ts(11, w: FontWeight.w700, color: C.text3)),
+              Text(
+                '回答内容',
+                style: ts(11, w: FontWeight.w700, color: C.text3),
+              ),
               const SizedBox(height: 4),
               SelectableText(
                 parsed.answer.trim(),
@@ -606,25 +780,33 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
             ],
             if (parsed.error.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Text('错误：${parsed.error}',
-                  style: ts(11.5, color: C.red, h: 1.5)),
+              Text('错误：${parsed.error}', style: ts(11.5, color: C.red, h: 1.5)),
             ],
             const SizedBox(height: 10),
             Row(
               children: [
-                Text('由 ${parsed.chunks} 个数据块整合', style: ts(10.5, color: C.text3)),
+                Text(
+                  '由 ${parsed.chunks} 个数据块整合',
+                  style: ts(10.5, color: C.text3),
+                ),
                 const Spacer(),
                 GestureDetector(
                   key: const ValueKey('dev-response-copy'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => app.copyText(parsed.fullText, '已复制整合内容'),
+                  onTap: () => app.copyText(parsed.fullText, '已复制'),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(LucideIcons.copy, size: 13, color: app.accent.soft),
                       const SizedBox(width: 4),
-                      Text('复制整合内容',
-                          style: ts(11, w: FontWeight.w600, color: app.accent.soft)),
+                      Text(
+                        '复制整合内容',
+                        style: ts(
+                          11,
+                          w: FontWeight.w600,
+                          color: app.accent.soft,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -634,7 +816,11 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
             SelectableText(
               text.isEmpty ? '（空）' : text,
               key: const ValueKey('dev-response-raw'),
-              style: ts(11, color: C.body, h: 1.6).copyWith(fontFamily: 'monospace'),
+              style: ts(
+                11,
+                color: C.body,
+                h: 1.6,
+              ).copyWith(fontFamily: 'monospace'),
             ),
         ],
       ),
@@ -652,7 +838,11 @@ class DevMessageSheet extends StatelessWidget {
     if (m == null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 60),
-        child: Text('未选中消息', textAlign: TextAlign.center, style: ts(12.5, color: C.text3)),
+        child: Text(
+          '未选中消息',
+          textAlign: TextAlign.center,
+          style: ts(12.5, color: C.text3),
+        ),
       );
     }
     final linked = m.logId.isEmpty ? null : app.devLog(m.logId);
@@ -663,14 +853,22 @@ class DevMessageSheet extends StatelessWidget {
         Container(
           key: const ValueKey('dev-msg-card'),
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(color: C.fill, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(
+            color: C.fill,
+            borderRadius: BorderRadius.circular(14),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('消息调试', style: ts(15, w: FontWeight.w700, color: C.strong)),
+              Text(
+                '消息调试',
+                style: ts(15, w: FontWeight.w700, color: C.strong),
+              ),
               const SizedBox(height: 6),
-              Text('角色：${m.role} · 字数：${m.text.length} · 图片：${m.image.isEmpty ? '无' : '有'}',
-                  style: ts(11.5, color: C.text2)),
+              Text(
+                '角色：${m.role} · 字数：${m.text.length} · 图片：${m.image.isEmpty ? '无' : '有'}',
+                style: ts(11.5, color: C.text2),
+              ),
               if (m.note.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text('附注：${m.note}', style: ts(11.5, color: C.amberSoft)),
@@ -680,25 +878,29 @@ class DevMessageSheet extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         if (linked != null) ...[
-          Text('这条回复对应的请求', style: ts(13, w: FontWeight.w700, color: C.text)),
+          Text(
+            '这条回复对应的请求',
+            style: ts(13, w: FontWeight.w700, color: C.text),
+          ),
           const SizedBox(height: 8),
           _logCard(linked),
         ] else ...[
           Text(
-            '这条回复没有关联到本次启动的请求日志（示例回复或历史记录）。以下是最近请求：',
+            '该回复未关联本次启动后的请求日志（示例回复或历史记录）。以下为最近请求：',
             style: ts(11.5, color: C.text3, h: 1.6),
           ),
           const SizedBox(height: 10),
           if (recent.isEmpty)
             Text('暂无请求日志', style: ts(12, color: C.text3))
           else
-            for (final l in recent) ...[
-              _logCard(l),
-              const SizedBox(height: 8),
-            ],
+            for (final l in recent) ...[_logCard(l), const SizedBox(height: 8)],
         ],
         const SizedBox(height: 6),
-        CtaBtn('复制消息文本', ghost: true, onTap: () => app.copyText(m.text, '已复制消息')),
+        CtaBtn(
+          '复制消息文本',
+          ghost: true,
+          onTap: () => app.copyText(m.text, '已复制消息'),
+        ),
       ],
     );
   }
@@ -720,12 +922,17 @@ class DevMessageSheet extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${l.tag} · ${l.timeLabel} · ${l.ms}ms',
-                      style: ts(12.5, w: FontWeight.w600, color: C.text)),
+                  Text(
+                    '${l.tag} · ${l.timeLabel} · ${l.ms}ms',
+                    style: ts(12.5, w: FontWeight.w600, color: C.text),
+                  ),
                   const SizedBox(height: 3),
-                  Text(l.ok ? '成功 · ${l.status}' : l.error,
-                      maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: ts(11, color: l.ok ? app.accent.soft : C.redSoft)),
+                  Text(
+                    l.ok ? '成功 · ${l.status}' : l.error,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ts(11, color: l.ok ? app.accent.soft : C.redSoft),
+                  ),
                 ],
               ),
             ),
@@ -737,7 +944,9 @@ class DevMessageSheet extends StatelessWidget {
   }
 }
 
-/// 轻量 FPS 浮层：仅开发者选项开启且手动打开时挂载
+/// 性能监控浮窗：实时显示 FPS、UI/光栅帧耗时、CPU/GPU 占用率与内存占用分解
+/// （Flutter 页面 / WebView / 其他应用及系统）。浮窗整体可拖动，右上角可关闭。
+/// 仅在开发者选项开启且用户手动打开时挂载。
 class DevFpsOverlay extends StatefulWidget {
   const DevFpsOverlay({Key? key}) : super(key: key);
 
@@ -746,17 +955,59 @@ class DevFpsOverlay extends StatefulWidget {
 }
 
 class _DevFpsOverlayState extends State<DevFpsOverlay> {
+  static const double _panelWidth = 218;
+
+  /// 紧凑浮窗宽度：需要完整放下「CPU 8%（本应用）· GPU 36%」这一行，
+  /// 宽度不足时该行会被省略号截断，这里给足宽度（同时按屏幕宽度自适应收缩）。
+  static const double _compactWidth = 216;
+
+  /// 浮动面板估算高度（含内存三色横条与三行图例），用于限制拖动下边界
+  static const double _panelHeight = 268;
+  static const double _compactHeight = 62;
+
+  /// 记住拖动后的位置：关闭再打开时停留在上次位置
+  static Offset? _lastPos;
+
   int _frames = 0;
   Duration? _last;
   double _fps = 0;
 
+  /// FPS 累计统计：平均值与最低值（low），从浮窗打开起累计
+  double _fpsSum = 0;
+  double _fpsLow = 0;
+  int _fpsSamples = 0;
+
+  double _uiMs = 0;
+  double _rasterMs = 0;
+  double _uiSum = 0;
+  double _rasterSum = 0;
+  int _timingCount = 0;
+
+  PerfSnapshot? _snap;
+  Timer? _timer;
+  bool _sampling = false;
+  Offset? _pos;
+  DateTime? _lastTapAt;
+  Offset? _lastTapPos;
+
   @override
   void initState() {
     super.initState();
+    _pos = _lastPos;
     // 只登记「下一帧」的一次性回调：回调内再登记下一帧，
-    // 保证同一时刻只有一个待执行回调。切勿用 addPersistentFrameCallback
-    // 又在回调里重复登记——那会让回调数逐帧翻倍，占满主线程导致画面卡死。
+    // 保证同一时刻只有一个待执行回调，避免回调数逐帧翻倍占满主线程。
     SchedulerBinding.instance.scheduleFrameCallback(_onFrame);
+    SchedulerBinding.instance.addTimingsCallback(_onTimings);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tick());
+  }
+
+  void _onTimings(List<FrameTiming> timings) {
+    for (final t in timings) {
+      _uiSum += t.buildDuration.inMicroseconds / 1000.0;
+      _rasterSum += t.rasterDuration.inMicroseconds / 1000.0;
+      _timingCount++;
+    }
   }
 
   void _onFrame(Duration ts) {
@@ -769,27 +1020,506 @@ class _DevFpsOverlayState extends State<DevFpsOverlay> {
       final fps = _frames * 1000.0 / elapsedMs;
       _frames = 0;
       _last = ts;
+      _fpsSum += fps;
+      _fpsSamples++;
+      if (_fpsSamples == 1 || fps < _fpsLow) _fpsLow = fps;
       if (_fps != fps) setState(() => _fps = fps);
     }
-    // 重新登记下一帧（一次性回调，不会累积）
     SchedulerBinding.instance.scheduleFrameCallback(_onFrame);
   }
 
+  void _tick() {
+    if (!mounted) return;
+    final ui = _timingCount > 0 ? _uiSum / _timingCount : _uiMs;
+    final raster = _timingCount > 0 ? _rasterSum / _timingCount : _rasterMs;
+    _uiSum = 0;
+    _rasterSum = 0;
+    _timingCount = 0;
+    _sample(ui, raster);
+  }
+
+  Future<void> _sample(double ui, double raster) async {
+    if (_sampling) return;
+    _sampling = true;
+    try {
+      final snap = await PerfService.sample(
+        fps: _fps,
+        uiMs: ui,
+        rasterMs: raster,
+      );
+      if (!mounted) return;
+      setState(() {
+        _uiMs = ui;
+        _rasterMs = raster;
+        _snap = snap;
+      });
+    } catch (_) {
+    } finally {
+      _sampling = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+    super.dispose();
+  }
+
+  String _bytes(int? v) => v == null ? '--' : formatBytes(v);
+
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(10, 46, 0, 0),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xCC0B0B0D),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0x55FFFFFF)),
+    final compact = AppScope.of(context).devPerfCompact;
+    final mq = MediaQuery.of(context);
+    // 浮窗宽度自适应：不超过屏幕可用宽度，避免小屏上被裁掉
+    final panelWidth = math.min(
+      compact ? _compactWidth : _panelWidth,
+      math.max(120.0, mq.size.width - 8),
+    );
+    final panelHeight = compact ? _compactHeight : _panelHeight;
+    final topSafe = mq.padding.top;
+    final maxX = math.max(4.0, mq.size.width - panelWidth - 4);
+    final maxY = math.max(topSafe + 4, mq.size.height - panelHeight - 4);
+    final cur = _pos ?? Offset(10, topSafe + 8);
+    final pos = Offset(
+      cur.dx.clamp(4.0, maxX).toDouble(),
+      cur.dy.clamp(topSafe + 4, maxY).toDouble(),
+    );
+
+    final snap = _snap;
+    final fpsText = _fps > 0 ? _fps.toStringAsFixed(0) : '--';
+    final fpsAvgText = _fpsSamples > 0
+        ? (_fpsSum / _fpsSamples).toStringAsFixed(0)
+        : '--';
+    final fpsLowText = _fpsSamples > 0 ? _fpsLow.toStringAsFixed(0) : '--';
+    // 整机 CPU 受系统限制读不到时，主行直接显示本应用 CPU 占用，不再展示「系统限制」
+    final cpuRestricted =
+        snap != null &&
+        snap.hasNative &&
+        snap.cpuPercent == null &&
+        snap.appCpuPercent != null;
+    final appCpuText = snap?.appCpuPercent == null
+        ? '--'
+        : '${snap!.appCpuPercent!.toStringAsFixed(0)}%';
+    final cpuText = (snap == null || !snap.hasNative)
+        ? '--'
+        : (snap.cpuPercent != null
+              ? '${snap.cpuPercent!.toStringAsFixed(0)}%${snap.cpuEstimated ? '~' : ''}'
+              : appCpuText);
+    final cpuSubText = cpuRestricted ? '本应用占用' : '本应用 $appCpuText';
+    final gpuText = snap?.gpuPercent == null
+        ? '--'
+        : '${snap!.gpuPercent!.toStringAsFixed(0)}%${snap.gpuEstimated ? '~' : ''}';
+    final memTitle = (snap?.totalMem != null && snap?.usedMem != null)
+        ? '${formatBytes(snap!.usedMem!)} / ${formatBytes(snap.totalMem!)}'
+        : '--';
+
+    const labelColor = Color(0xFF8E8E99);
+    const valueColor = Color(0xFFF2F2F5);
+    const subColor = Color(0xFF9B9BA3);
+    const accent = Color(0xFF04D99A);
+    const otherMemColor = Color(0xFFFFA94D);
+    const freeMemColor = Color(0xFF687386);
+
+    // 内存三段：本应用（PSS）、其他应用和系统（已用 - 本应用）、空闲（可用内存 = 总量 - 已用）
+    final totalMem = snap?.totalMem;
+    final usedMem = snap?.usedMem;
+    final appMem = snap?.appBytes;
+    final otherMem = snap?.otherSystemBytes;
+    final freeMem = (totalMem != null && usedMem != null)
+        ? (totalMem - usedMem).clamp(0, totalMem).toInt()
+        : null;
+
+    Widget metric(
+      String label,
+      String value, {
+      Color? color,
+      String? sub,
+      double top = 4,
+    }) {
+      return Padding(
+        padding: EdgeInsets.only(top: top),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            SizedBox(
+              width: 46,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(10.5, w: FontWeight.w500, color: labelColor),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: ts(11.5, w: FontWeight.w700, color: color ?? valueColor),
+              ),
+            ),
+            if (sub != null) ...[
+              const SizedBox(width: 5),
+              Text(
+                sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(9.5, color: subColor),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    Widget memLegendRow(String label, String value, Color dotColor) => Padding(
+      padding: const EdgeInsets.only(top: 3.5),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
-          child: Text('${_fps.toStringAsFixed(0)} FPS',
-              style: ts(11, w: FontWeight.w700, color: const Color(0xFF04D99A))),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ts(10, color: subColor),
+            ),
+          ),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: ts(10.5, w: FontWeight.w600, color: valueColor),
+          ),
+        ],
+      ),
+    );
+
+    Widget memBar([double barHeight = 9]) {
+      if (totalMem == null || totalMem <= 0 || usedMem == null) {
+        return Container(
+          height: barHeight,
+          decoration: BoxDecoration(
+            color: const Color(0xFF26262C),
+            borderRadius: BorderRadius.circular(barHeight / 2),
+          ),
+        );
+      }
+      final a = math.max(0, appMem ?? 0);
+      final b = math.max(0, otherMem ?? 0);
+      final f = math.max(0, freeMem ?? 0);
+      final sum = a + b + f;
+      return LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth;
+          if (w <= 0 || sum <= 0) return SizedBox(height: barHeight);
+          final wa = (w * a / sum).clamp(0.0, w);
+          final wb = (w * b / sum).clamp(0.0, w - wa);
+          final wf = math.max(0.0, w - wa - wb);
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(barHeight / 2),
+            child: SizedBox(
+              key: const ValueKey('dev-mem-bar'),
+              width: w,
+              height: barHeight,
+              child: Row(
+                children: [
+                  if (wa > 0)
+                    Container(
+                      key: const ValueKey('dev-mem-seg-app'),
+                      width: wa,
+                      height: barHeight,
+                      color: accent,
+                    ),
+                  if (wb > 0)
+                    Container(
+                      key: const ValueKey('dev-mem-seg-other'),
+                      width: wb,
+                      height: barHeight,
+                      color: otherMemColor,
+                    ),
+                  if (wf > 0)
+                    Container(
+                      key: const ValueKey('dev-mem-seg-free'),
+                      width: wf,
+                      height: barHeight,
+                      color: freeMemColor,
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    Widget closeBtn({double pad = 4, double iconSize = 13}) => Semantics(
+      button: true,
+      label: '关闭性能监控',
+      child: GestureDetector(
+        key: const ValueKey('dev-perf-close'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => AppScope.read(context).setDevFps(false),
+        child: Padding(
+          padding: EdgeInsets.all(pad),
+          child: Icon(LucideIcons.x, size: iconSize, color: subColor),
+        ),
+      ),
+    );
+
+    return Positioned(
+      left: pos.dx,
+      top: pos.dy,
+      width: panelWidth,
+      // Listener 不参与手势竞技场：双击检测不会与拖动竞争，不吞拖动位移
+      child: Listener(
+        onPointerDown: (e) {
+          final now = DateTime.now();
+          final last = _lastTapAt;
+          final lastPos = _lastTapPos;
+          if (last != null &&
+              lastPos != null &&
+              now.difference(last) <= const Duration(milliseconds: 320) &&
+              (e.localPosition - lastPos).distance <= 28) {
+            _lastTapAt = null;
+            _lastTapPos = null;
+            final scope = AppScope.read(context);
+            scope.setDevPerfCompact(!scope.devPerfCompact);
+          } else {
+            _lastTapAt = now;
+            _lastTapPos = e.localPosition;
+          }
+        },
+        child: GestureDetector(
+          key: const ValueKey('dev-perf-overlay'),
+          behavior: HitTestBehavior.opaque,
+          onPanUpdate: (d) {
+            // 真正拖动时作废待判定的首次点击，避免「拖一下再点」被误判为双击
+            _lastTapAt = null;
+            _lastTapPos = null;
+            final base = _pos ?? pos;
+            final next = Offset(
+              (base.dx + d.delta.dx).clamp(4.0, maxX).toDouble(),
+              (base.dy + d.delta.dy).clamp(topSafe + 4, maxY).toDouble(),
+            );
+            setState(() {
+              _pos = next;
+              _lastPos = next;
+            });
+          },
+          child: Container(
+            key: ValueKey('dev-perf-panel-$compact'),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(9, 5, 5, 7)
+                : const EdgeInsets.fromLTRB(11, 8, 8, 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0B0B0D),
+              borderRadius: BorderRadius.circular(compact ? 10 : 12),
+              border: Border.all(color: const Color(0x66FFFFFF), width: 1),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x66000000),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: compact
+                  ? [
+                      Row(
+                        children: [
+                          Text(
+                            'FPS $fpsText',
+                            maxLines: 1,
+                            style: ts(10, w: FontWeight.w700, color: accent),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '平均 $fpsAvgText · Low $fpsLowText',
+                                maxLines: 1,
+                                style: ts(
+                                  8.5,
+                                  w: FontWeight.w500,
+                                  color: subColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                          closeBtn(pad: 2, iconSize: 11),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2, right: 4),
+                        child: FittedBox(
+                          // 宽度不够时整行等比缩小，绝不出现省略号截断
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: RichText(
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                            text: TextSpan(
+                              style: ts(
+                                9.5,
+                                w: FontWeight.w600,
+                                color: valueColor,
+                              ),
+                              children: [
+                                TextSpan(text: 'CPU $cpuText'),
+                                // 整机 CPU 读不到、只能拿到本应用 CPU 时，百分比后小字标注
+                                if (cpuRestricted)
+                                  TextSpan(
+                                    text: '（本应用）',
+                                    style: ts(7.5, color: subColor),
+                                  ),
+                                TextSpan(
+                                  text: ' · GPU $gpuText',
+                                  style: ts(9, color: subColor),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, right: 4),
+                        child: Row(
+                          children: [
+                            Text(
+                              'RAM',
+                              style: ts(
+                                9,
+                                w: FontWeight.w600,
+                                color: labelColor,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(child: memBar(3.5)),
+                            const SizedBox(width: 5),
+                            Text(
+                              _bytes(appMem),
+                              style: ts(
+                                9.5,
+                                w: FontWeight.w600,
+                                color: valueColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (snap != null && !snap.hasNative)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3, right: 4),
+                          child: Text(
+                            '仅 Android 支持完整指标',
+                            textAlign: TextAlign.right,
+                            style: ts(8.5, color: subColor),
+                          ),
+                        ),
+                    ]
+                  : [
+                      Row(
+                        children: [
+                          const Icon(
+                            LucideIcons.gauge,
+                            size: 13,
+                            color: accent,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              '性能监控',
+                              style: ts(
+                                11.5,
+                                w: FontWeight.w700,
+                                color: valueColor,
+                              ),
+                            ),
+                          ),
+                          Text('可拖动', style: ts(9, color: subColor)),
+                          const SizedBox(width: 2),
+                          Semantics(
+                            button: true,
+                            label: '关闭性能监控',
+                            child: GestureDetector(
+                              key: const ValueKey('dev-perf-close'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () =>
+                                  AppScope.read(context).setDevFps(false),
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  LucideIcons.x,
+                                  size: 13,
+                                  color: subColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      metric('FPS', fpsText, color: accent, top: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          'UI ${_uiMs.toStringAsFixed(1)}ms · 光栅 ${_rasterMs.toStringAsFixed(1)}ms',
+                          textAlign: TextAlign.right,
+                          style: ts(9.5, color: subColor),
+                        ),
+                      ),
+                      metric('CPU', cpuText, color: accent, top: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          cpuSubText,
+                          style: ts(9.5, color: subColor),
+                        ),
+                      ),
+                      metric('GPU', gpuText, color: accent, top: 4),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Divider(
+                          height: 1,
+                          thickness: 0.6,
+                          color: Color(0x26FFFFFF),
+                        ),
+                      ),
+                      metric('内存', memTitle, top: 0),
+                      const SizedBox(height: 5),
+                      memBar(),
+                      const SizedBox(height: 1),
+                      memLegendRow('本应用', _bytes(appMem), accent),
+                      memLegendRow('其他应用和系统', _bytes(otherMem), otherMemColor),
+                      memLegendRow('空闲', _bytes(freeMem), freeMemColor),
+                      if (snap != null && !snap.hasNative)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Text(
+                            'CPU / GPU / 内存仅 Android 端支持',
+                            textAlign: TextAlign.right,
+                            style: ts(9, color: subColor),
+                          ),
+                        ),
+                    ],
+            ),
+          ),
         ),
       ),
     );

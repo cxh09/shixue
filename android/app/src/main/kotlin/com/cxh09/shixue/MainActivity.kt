@@ -1,10 +1,13 @@
 package com.cxh09.shixue
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
@@ -12,9 +15,19 @@ import android.net.ConnectivityManager
 import android.net.NetworkInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
+import android.os.Debug
+import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.core.content.FileProvider
 import android.graphics.Color
 import androidx.core.view.WindowCompat
@@ -33,10 +46,23 @@ class MainActivity : FlutterActivity() {
     private var pendingImageResult: MethodChannel.Result? = null
     private var cameraFile: File? = null
 
+    /* ---------- 性能监控 ---------- */
+    private var lastCpuTotal = 0L
+    private var lastCpuIdle = 0L
+    private var lastAppCpuMs = -1L
+    private var lastPerfAt = 0L
+
+    /* ---------- 离屏渲染 HTML 卡片为图片 ---------- */
+    private var renderWv: WebView? = null
+    private var renderResult: MethodChannel.Result? = null
+    private val renderHandler = Handler(Looper.getMainLooper())
+    private var renderTimeoutTask: Runnable? = null
+
     /* ---------- 导出 / 导入 ---------- */
     private var pendingExportResult: MethodChannel.Result? = null
     private var pendingExportContent: String? = null
     private var pendingImportResult: MethodChannel.Result? = null
+    private var pendingDocResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 在 Flutter 首帧前确定方向：平板锁定横屏，手机锁定竖屏，
@@ -78,7 +104,25 @@ class MainActivity : FlutterActivity() {
                         result
                     )
                     "importFile" -> handleImport(result)
+                    "pickDocument" -> handlePickDocument(result)
                     "deviceInfo" -> result.success(deviceInfo())
+                    "perfStats" -> result.success(perfStats())
+                    "shareImage" -> handleShareImage(
+                        call.argument<ByteArray>("bytes"),
+                        call.argument<String>("name") ?: "share.png",
+                        call.argument<String>("text") ?: "",
+                        result
+                    )
+                    "renderHtmlImage" -> handleRenderHtmlImage(
+                        call.argument<String>("html") ?: "",
+                        call.argument<Int>("widthCss") ?: 358,
+                        result
+                    )
+                    "saveImage" -> handleSaveImage(
+                        call.argument<ByteArray>("bytes"),
+                        call.argument<String>("name") ?: "share.png",
+                        result
+                    )
                     else -> result.notImplemented()
                 }
             } catch (e: Throwable) {
@@ -108,6 +152,26 @@ class MainActivity : FlutterActivity() {
 
     private fun openGallery() {
         try {
+            // 优先使用系统照片选择器（Photo Picker）：Android 13+ 直接走 ACTION_PICK_IMAGES，
+            // Android 11/12 若装有 Google Play 系统的照片选择器回移版本也走它；
+            // 这种选择页只授予用户勾选图片的读取权限，无需申请相册/存储权限。
+            // 都不支持时回退到原来的 ACTION_GET_CONTENT。
+            val picker: Intent? = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+                    type = "image/*"
+                }
+                else -> {
+                    val gms = Intent(GMS_ACTION_PICK_IMAGES).apply { type = "image/*" }
+                    if (gms.resolveActivity(packageManager) != null) gms else null
+                }
+            }
+            if (picker != null) {
+                try {
+                    startActivityForResult(picker, REQ_PICK_GALLERY)
+                    return
+                } catch (_: Throwable) {
+                }
+            }
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
                 type = "image/*"
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -295,6 +359,440 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /* ======================= 选择文档（上传解析用） ======================= */
+
+    private fun handlePickDocument(result: MethodChannel.Result) {
+        if (pendingDocResult != null) {
+            result.error("document", "正在选择文件，请稍候", null)
+            return
+        }
+        try {
+            pendingDocResult = result
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf(
+                        "application/pdf",
+                        "application/msword",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.ms-powerpoint",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "text/plain",
+                        "text/markdown",
+                        "text/csv",
+                        "application/json",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.ms-excel",
+                        "application/epub+zip",
+                        "image/*"
+                    )
+                )
+            }
+            startActivityForResult(intent, REQ_PICK_DOC)
+        } catch (e: Throwable) {
+            pendingDocResult = null
+            result.error("document", "无法打开文件选择界面", null)
+        }
+    }
+
+    /* ======================= 图片分享与保存 ======================= */
+
+    private fun safePngName(name: String): String {
+        val mapped = StringBuilder()
+        for (ch in name.trim()) {
+            if (ch.isLetterOrDigit() || ch == '.' || ch == '-' || ch == '_') {
+                mapped.append(ch)
+            } else {
+                mapped.append('_')
+            }
+        }
+        var clean = mapped.toString().trim('_')
+        if (clean.isEmpty()) clean = "share.png"
+        if (!clean.endsWith(".png", ignoreCase = true)) clean = "$clean.png"
+        return clean
+    }
+
+    private fun writeShareCache(bytes: ByteArray, name: String): File {
+        val dir = File(cacheDir, "share").apply { mkdirs() }
+        val f = File(dir, safePngName(name))
+        f.writeBytes(bytes)
+        return f
+    }
+
+    /// 通过 FileProvider 把生成的 PNG 交给系统分享面板（可发微信/QQ 等）。
+    private fun handleShareImage(bytes: ByteArray?, name: String, text: String, result: MethodChannel.Result) {
+        if (bytes == null || bytes.isEmpty()) {
+            result.success(false)
+            return
+        }
+        try {
+            val file = writeShareCache(bytes, name)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (text.isNotEmpty()) putExtra(Intent.EXTRA_TEXT, text)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "分享图片"))
+            result.success(true)
+        } catch (e: Throwable) {
+            result.error("shareImage", e.message ?: "图片分享失败", null)
+        }
+    }
+
+    /// 保存 PNG 到系统相册：Android 10+ 走 MediaStore Pictures/拾学AI（免存储权限）；
+    /// 旧系统尝试写入公共相册目录后由媒体扫描收录。
+    private fun handleSaveImage(bytes: ByteArray?, name: String, result: MethodChannel.Result) {
+        if (bytes == null || bytes.isEmpty()) {
+            result.success(false)
+            return
+        }
+        try {
+            val clean = safePngName(name)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, clean)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/拾学AI")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val resolver = applicationContext.contentResolver
+                val uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+                if (uri == null) {
+                    result.success(false)
+                    return
+                }
+                try {
+                    val os = resolver.openOutputStream(uri)
+                    if (os == null) throw IllegalStateException("无法写入相册")
+                    os.use { it.write(bytes) }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    result.success(true)
+                } catch (e: Throwable) {
+                    try { resolver.delete(uri, null, null) } catch (_: Throwable) {}
+                    result.error("saveImage", e.message ?: "保存失败", null)
+                }
+            } else {
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "拾学AI"
+                ).apply { mkdirs() }
+                val f = File(dir, clean)
+                f.writeBytes(bytes)
+                android.media.MediaScannerConnection.scanFile(
+                    applicationContext,
+                    arrayOf(f.absolutePath),
+                    arrayOf("image/png"),
+                    null
+                )
+                result.success(f.exists() && f.length() > 0)
+            }
+        } catch (e: Throwable) {
+            result.error("saveImage", e.message ?: "保存失败", null)
+        }
+    }
+
+    /* ======================= HTML 卡片离屏截图 ======================= */
+
+    private fun handleRenderHtmlImage(html: String, widthCss: Int, result: MethodChannel.Result) {
+        if (html.trim().isEmpty()) {
+            result.success(null)
+            return
+        }
+        if (renderResult != null) {
+            result.error("renderBusy", "上一个渲染任务尚未结束", null)
+            return
+        }
+        val root = findViewById<ViewGroup>(android.R.id.content)
+        if (root == null || root.height <= 0) {
+            result.success(null)
+            return
+        }
+        renderResult = result
+        try {
+            val density = resources.displayMetrics.density
+            val cssW = widthCss.coerceIn(260, 560)
+            val pxW = (cssW * density).toInt().coerceAtLeast(200)
+            val wv = WebView(this)
+            renderWv = wv
+            wv.settings.apply {
+                javaScriptEnabled = true
+                builtInZoomControls = false
+                displayZoomControls = false
+                loadWithOverviewMode = false
+                useWideViewPort = false
+                defaultTextEncodingName = "utf-8"
+            }
+            wv.setBackgroundColor(Color.parseColor("#F7F9FC"))
+            wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+
+            var finished = false
+            val timeout = Runnable {
+                if (!finished) {
+                    finished = true
+                    cleanupRenderView()
+                    renderResult?.success(null)
+                    renderResult = null
+                }
+            }
+            renderTimeoutTask = timeout
+            renderHandler.postDelayed(timeout, 12000)
+
+            wv.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    renderHandler.postDelayed({
+                        if (finished) return@postDelayed
+                        val webView = renderWv ?: return@postDelayed
+                        webView.evaluateJavascript(
+                            "(function(){var b=document.body;return Math.max(b?b.scrollHeight:0,document.documentElement?document.documentElement.scrollHeight:0);})()"
+                        ) { raw ->
+                            if (finished || renderResult == null) return@evaluateJavascript
+                            val cssH = raw?.trim()?.trim('"')?.toDoubleOrNull() ?: 320.0
+                            val hCss = cssH.toInt().coerceIn(120, 2800)
+                            val pxH = (hCss * density).toInt().coerceAtLeast(200)
+                            try {
+                                webView.layoutParams = FrameLayout.LayoutParams(pxW, pxH).apply {
+                                    topMargin = root.height + 60
+                                }
+                                webView.measure(
+                                    View.MeasureSpec.makeMeasureSpec(pxW, View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec(pxH, View.MeasureSpec.EXACTLY)
+                                )
+                                webView.layout(0, root.height + 60, pxW, root.height + 60 + pxH)
+                                renderHandler.postDelayed({
+                                    if (finished || renderResult == null) return@postDelayed
+                                    finished = true
+                                    try {
+                                        val bmp = Bitmap.createBitmap(pxW, pxH, Bitmap.Config.ARGB_8888)
+                                        val canvas = Canvas(bmp)
+                                        canvas.drawColor(Color.parseColor("#F7F9FC"))
+                                        webView.draw(canvas)
+                                        val baos = ByteArrayOutputStream()
+                                        bmp.compress(Bitmap.CompressFormat.PNG, 95, baos)
+                                        bmp.recycle()
+                                        cleanupRenderView()
+                                        val r = renderResult
+                                        renderResult = null
+                                        r?.success(baos.toByteArray())
+                                    } catch (e: Throwable) {
+                                        cleanupRenderView()
+                                        val r = renderResult
+                                        renderResult = null
+                                        r?.success(null)
+                                    }
+                                }, 180)
+                            } catch (e: Throwable) {
+                                finished = true
+                                cleanupRenderView()
+                                val r = renderResult
+                                renderResult = null
+                                r?.success(null)
+                            }
+                        }
+                    }, 450)
+                }
+            }
+
+            val lp = FrameLayout.LayoutParams(pxW, (400 * density).toInt()).apply {
+                topMargin = root.height + 60
+            }
+            root.addView(wv, lp)
+            wv.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null)
+        } catch (e: Throwable) {
+            cleanupRenderView()
+            val r = renderResult
+            renderResult = null
+            result.error("renderHtmlImage", e.message ?: "渲染失败", null)
+        }
+    }
+
+    private fun cleanupRenderView() {
+        renderTimeoutTask?.let { renderHandler.removeCallbacks(it) }
+        renderTimeoutTask = null
+        val wv = renderWv
+        renderWv = null
+        try {
+            wv?.stopLoading()
+            (wv?.parent as? ViewGroup)?.removeView(wv)
+            wv?.destroy()
+        } catch (_: Throwable) {
+        }
+    }
+
+    /* ======================= 性能监控 ======================= */
+
+    /// 内存（总内存/可用/本应用 PSS 与分类）、CPU（整机与本应用）与 GPU 占用率快照。
+    /// CPU/GPU 为两次采样的差值估算；无法读取的字段不返回，由前端显示为「--」。
+    private fun perfStats(): Map<String, Any?> {
+        val out = HashMap<String, Any?>()
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            out["totalMem"] = mi.totalMem
+            out["availMem"] = mi.availMem
+        } catch (_: Throwable) {
+        }
+        try {
+            val dmi = Debug.MemoryInfo()
+            Debug.getMemoryInfo(dmi)
+            val kb = 1024L
+            out["appPss"] = dmi.totalPss.toLong() * kb
+            val stats = dmi.memoryStats
+            fun stat(key: String, fallbackKb: Int): Long {
+                val v = stats[key]?.trim()?.toLongOrNull() ?: fallbackKb.toLong()
+                return v * kb
+            }
+            out["javaHeap"] = stat("summary.java-heap", dmi.dalvikPss)
+            out["nativeHeap"] = stat("summary.native-heap", dmi.nativePss)
+            out["graphics"] = stat("summary.graphics", 0)
+        } catch (_: Throwable) {
+        }
+        try {
+            val cpuSample = sampleCpu()
+            val cpu = cpuSample.first
+            val appCpu = cpuSample.second
+            if (cpu != null) out["cpuPercent"] = cpu
+            if (appCpu != null) out["appCpuPercent"] = appCpu
+            out["cpuEstimated"] = cpuSample.third
+        } catch (_: Throwable) {
+        }
+        try {
+            val gpu = sampleGpu()
+            if (gpu != null) out["gpuPercent"] = gpu
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    /**
+     * 计算整机 CPU 与本应用 CPU 占比：
+     * - 本应用 CPU：用 Process.getElapsedCpuTime() 两次采样差值（不受 /proc 权限限制），
+     *   失败时退回 /proc/self/stat；
+     * - 整机 CPU：优先 /proc/stat 差值；部分 ROM（Android 10+ / 小米等）禁止读取 /proc/stat 时，
+     *   退回 /proc/loadavg 的 1 分钟负载除以核心数做估算（返回 estimated=true）。
+     */
+    private fun sampleCpu(): Triple<Double?, Double?, Boolean> {
+        val now = SystemClock.elapsedRealtime()
+        var total = 0L
+        var idle = 0L
+        try {
+            val lines = File("/proc/stat").readLines()
+            val line = lines.firstOrNull { it.startsWith("cpu ") }
+            if (line != null) {
+                val p = line.trim().split(Regex("\\s+"))
+                if (p.size >= 9) {
+                    val vals = (1..8).map { p[it].toLongOrNull() ?: 0L }
+                    total = vals.sum()
+                    idle = vals[3] + vals[4]
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        var appCpuMs = -1L
+        try {
+            appCpuMs = android.os.Process.getElapsedCpuTime()
+        } catch (_: Throwable) {
+        }
+        if (appCpuMs < 0) {
+            try {
+                val st = File("/proc/self/stat").readText()
+                val end = st.lastIndexOf(')')
+                if (end > 0) {
+                    val p = st.substring(end + 2).trim().split(Regex("\\s+"))
+                    if (p.size > 12) {
+                        val ticks =
+                            (p[11].toLongOrNull() ?: 0L) + (p[12].toLongOrNull() ?: 0L)
+                        appCpuMs = ticks * 10L // Android 上 CLK_TCK 通常为 100
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+        var cpu: Double? = null
+        var appCpu: Double? = null
+        var estimated = false
+        if (now > lastPerfAt) {
+            val dtSec = (now - lastPerfAt) / 1000.0
+            if (dtSec > 0.05) {
+                if (lastCpuTotal > 0 && total > lastCpuTotal) {
+                    val dt = (total - lastCpuTotal).toDouble()
+                    val di = (idle - lastCpuIdle).toDouble()
+                    if (dt > 0) {
+                        cpu = ((dt - di) / dt * 100.0).coerceIn(0.0, 100.0)
+                    }
+                }
+                if (appCpuMs >= 0 && lastAppCpuMs >= 0 && appCpuMs >= lastAppCpuMs) {
+                    val dMs = (appCpuMs - lastAppCpuMs).toDouble()
+                    appCpu = (dMs / (dtSec * 1000.0) / cores * 100.0).coerceIn(0.0, 100.0)
+                }
+                if (cpu == null) {
+                    val load = readLoadAvg()
+                    if (load != null && load >= 0) {
+                        cpu = (load / cores * 100.0).coerceIn(0.0, 100.0)
+                        estimated = true
+                    }
+                }
+            }
+        }
+        if (total > 0) {
+            lastCpuTotal = total
+            lastCpuIdle = idle
+        }
+        if (appCpuMs >= 0) lastAppCpuMs = appCpuMs
+        lastPerfAt = now
+        return Triple(cpu, appCpu, estimated)
+    }
+
+    private fun readLoadAvg(): Double? {
+        return try {
+            val s = File("/proc/loadavg").readText().trim()
+            s.split(Regex("\\s+")).firstOrNull()?.toDoubleOrNull()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** 读取常见 GPU 利用率节点（高通/联发科/展锐等），机型不开放时返回 null。 */
+    private fun sampleGpu(): Double? {
+        val paths = listOf(
+            "/sys/class/kgsl/kgsl-3d0/gpubusy",
+            "/sys/devices/platform/kgsl-3d0.0/kgsl/kgsl-3d0/gpubusy",
+            "/sys/kernel/gpu/gpu_busy",
+            "/sys/class/drm/card0/device/gpu_busy_percent",
+            "/sys/devices/platform/13000000.mali/utilization",
+            "/sys/class/misc/mali0/device/utilization"
+        )
+        for (path in paths) {
+            try {
+                val f = File(path)
+                if (!f.exists() || !f.canRead()) continue
+                val txt = f.readText().trim()
+                if (txt.isEmpty()) continue
+                val parts = txt.split(Regex("\\s+"))
+                if (parts.size >= 2) {
+                    val a = parts[0].toDoubleOrNull() ?: continue
+                    val b = parts[1].toDoubleOrNull() ?: continue
+                    if (b > 0 && a >= 0 && a <= b * 1.5) {
+                        return (a / b * 100.0).coerceIn(0.0, 100.0)
+                    }
+                } else {
+                    val v = parts[0].toDoubleOrNull() ?: continue
+                    if (v >= 0 && v <= 100) return v
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return null
+    }
+
     /* ======================= 设备信息 ======================= */
 
     private fun deviceInfo(): Map<String, Any> {
@@ -387,14 +885,55 @@ class MainActivity : FlutterActivity() {
                     r.success(null)
                 }
             }
+            REQ_PICK_DOC -> {
+                val r = pendingDocResult
+                pendingDocResult = null
+                if (r == null) return
+                val uri = data?.data
+                if (resultCode == Activity.RESULT_OK && uri != null) {
+                    try {
+                        var name = "document"
+                        try {
+                            contentResolver.query(
+                                uri,
+                                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                                null, null, null
+                            )?.use { c ->
+                                if (c.moveToFirst()) {
+                                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                    if (idx >= 0) {
+                                        val n = c.getString(idx)
+                                        if (!n.isNullOrBlank()) name = n
+                                    }
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        }
+                        val bytes = contentResolver.openInputStream(uri)?.use { ins ->
+                            ins.readBytes()
+                        }
+                        if (bytes == null || bytes.isEmpty()) {
+                            r.error("document", "读取文件失败", null)
+                        } else {
+                            r.success(mapOf("name" to name, "bytes" to bytes))
+                        }
+                    } catch (e: Throwable) {
+                        r.error("document", "读取文件失败", null)
+                    }
+                } else {
+                    r.success(null)
+                }
+            }
         }
     }
 
     override fun onDestroy() {
         try {
+            cleanupRenderView()
             pendingImageResult = null
             pendingExportResult = null
             pendingImportResult = null
+            pendingDocResult = null
         } catch (_: Throwable) {
         }
         super.onDestroy()
@@ -405,6 +944,9 @@ class MainActivity : FlutterActivity() {
         private const val REQ_TAKE_PHOTO = 1002
         private const val REQ_EXPORT = 1003
         private const val REQ_IMPORT = 1004
+        private const val REQ_PICK_DOC = 1005
         private const val MAX_IMAGE_SIDE = 1280
+        // Google Play 系统更新的照片选择器（Android 11/12 回移版本）
+        private const val GMS_ACTION_PICK_IMAGES = "com.google.android.gms.provider.action.PICK_IMAGES"
     }
 }

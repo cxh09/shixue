@@ -22,28 +22,29 @@ void main() {
   Finder tabText(String label) => find.byWidgetPredicate((w) =>
       w is Text && w.data == label && w.style?.fontSize == 10.5);
 
-  testWidgets('底部导航从左到右为 答疑/每日/批改/我的，且显示「批改」',
+  testWidgets('底部导航从左到右为 答疑/每日/应用/我的，且显示「应用」',
       (WidgetTester tester) async {
     final app = await boot(tester);
 
     expect(tabText('答疑'), findsOneWidget);
     expect(tabText('每日'), findsOneWidget);
-    expect(tabText('批改'), findsOneWidget);
+    expect(tabText('应用'), findsOneWidget);
+    expect(tabText('批改'), findsNothing);
     expect(tabText('助教'), findsNothing);
 
     final askX = tester.getCenter(tabText('答疑')).dx;
     final dailyX = tester.getCenter(tabText('每日')).dx;
-    final tutorX = tester.getCenter(tabText('批改')).dx;
+    final tutorX = tester.getCenter(tabText('应用')).dx;
     final mineX = tester.getCenter(tabText('我的')).dx;
     expect(askX, lessThan(dailyX));
     expect(dailyX, lessThan(tutorX));
     expect(tutorX, lessThan(mineX));
 
-    // 点击第二项「每日」应切到 home，第三项「批改」应切到 correct
+    // 点击第二项「每日」应切到 home，第三项「应用」应切到 correct
     await tester.tap(tabText('每日'));
     await tester.pump(const Duration(milliseconds: 420));
     expect(app.tab, 'home');
-    await tester.tap(tabText('批改'));
+    await tester.tap(tabText('应用'));
     await tester.pump(const Duration(milliseconds: 420));
     expect(app.tab, 'correct');
 

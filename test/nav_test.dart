@@ -14,6 +14,7 @@ void main() {
     });
 
     final app = AppState();
+    app.settings.demoMode = true;
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
     expect(app.tab, 'ask');

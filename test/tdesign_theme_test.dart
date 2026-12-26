@@ -1,4 +1,4 @@
-import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:shixue_ai/transitions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shixue_ai/main.dart';
 import 'package:shixue_ai/shell.dart';
@@ -15,7 +15,9 @@ void main() {
     C.setDark(true);
   });
 
-  testWidgets('深色模式注入 TDesign token 且保留现有 ThemeData 字段', (WidgetTester tester) async {
+  testWidgets('深色模式注入 TDesign token 且保留现有 ThemeData 字段', (
+    WidgetTester tester,
+  ) async {
     final app = AppState();
     app.settings.theme = 'dark';
     await tester.pumpWidget(ShixueApp(app));
@@ -52,15 +54,29 @@ void main() {
     expect(theme.highlightColor, app.accent.a(0.08));
     expect(theme.materialTapTargetSize, MaterialTapTargetSize.shrinkWrap);
     final builders = theme.pageTransitionsTheme.builders;
-    expect(builders[TargetPlatform.android], isA<FadeForwardsPageTransitionsBuilder>());
-    expect(builders[TargetPlatform.windows], isA<FadeForwardsPageTransitionsBuilder>());
-    expect(builders[TargetPlatform.iOS], isA<CupertinoPageTransitionsBuilder>());
-    expect(builders[TargetPlatform.macOS], isA<CupertinoPageTransitionsBuilder>());
+    expect(
+      builders[TargetPlatform.android],
+      isA<ParallaxBackPageTransitionsBuilder>(),
+    );
+    expect(
+      builders[TargetPlatform.windows],
+      isA<ParallaxBackPageTransitionsBuilder>(),
+    );
+    expect(
+      builders[TargetPlatform.iOS],
+      isA<ParallaxBackPageTransitionsBuilder>(),
+    );
+    expect(
+      builders[TargetPlatform.macOS],
+      isA<ParallaxBackPageTransitionsBuilder>(),
+    );
 
     app.dispose();
   });
 
-  testWidgets('浅色模式注入 TDesign token 且保留现有 ThemeData 字段', (WidgetTester tester) async {
+  testWidgets('浅色模式注入 TDesign token 且保留现有 ThemeData 字段', (
+    WidgetTester tester,
+  ) async {
     final app = AppState();
     app.settings.theme = 'light';
     await tester.pumpWidget(ShixueApp(app));
@@ -95,18 +111,28 @@ void main() {
     expect(theme.highlightColor, app.accent.a(0.08));
     expect(theme.materialTapTargetSize, MaterialTapTargetSize.shrinkWrap);
     final builders = theme.pageTransitionsTheme.builders;
-    expect(builders[TargetPlatform.android], isA<FadeForwardsPageTransitionsBuilder>());
-    expect(builders[TargetPlatform.iOS], isA<CupertinoPageTransitionsBuilder>());
+    expect(
+      builders[TargetPlatform.android],
+      isA<ParallaxBackPageTransitionsBuilder>(),
+    );
+    expect(
+      builders[TargetPlatform.iOS],
+      isA<ParallaxBackPageTransitionsBuilder>(),
+    );
 
     app.dispose();
   });
 
   testWidgets('深浅主题切换时注入的 TThemeData 同步变化', (WidgetTester tester) async {
     final app = AppState();
+    app.settings.theme = 'dark';
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
 
-    expect(_appTheme(tester).extension<TThemeData>()!.brandColor, const Color(0xFF04D99A));
+    expect(
+      _appTheme(tester).extension<TThemeData>()!.brandColor,
+      const Color(0xFF04D99A),
+    );
     expect(C.dark, isTrue);
 
     app.setTheme('light');
@@ -115,9 +141,15 @@ void main() {
     expect(app.isDark, isFalse);
     expect(C.dark, isFalse);
     final lightTheme = _appTheme(tester);
-    expect(lightTheme.extension<TThemeData>()!.brandColor, const Color(0xFF05A97E));
+    expect(
+      lightTheme.extension<TThemeData>()!.brandColor,
+      const Color(0xFF05A97E),
+    );
     expect(lightTheme.extension<TThemeData>()!.bgColorPage, C.bg);
-    expect(lightTheme.extension<TThemeData>()!.bgColorPage, const Color(0xFFF2F2F5));
+    expect(
+      lightTheme.extension<TThemeData>()!.bgColorPage,
+      const Color(0xFFF2F2F5),
+    );
     expect(lightTheme.scaffoldBackgroundColor, C.bg);
     expect(lightTheme.colorScheme.primary, app.accent.hex);
 
@@ -125,9 +157,15 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
 
     final darkTheme = _appTheme(tester);
-    expect(darkTheme.extension<TThemeData>()!.brandColor, const Color(0xFF04D99A));
+    expect(
+      darkTheme.extension<TThemeData>()!.brandColor,
+      const Color(0xFF04D99A),
+    );
     expect(darkTheme.extension<TThemeData>()!.bgColorPage, C.bg);
-    expect(darkTheme.extension<TThemeData>()!.bgColorPage, const Color(0xFF111112));
+    expect(
+      darkTheme.extension<TThemeData>()!.bgColorPage,
+      const Color(0xFF111112),
+    );
     expect(darkTheme.scaffoldBackgroundColor, C.bg);
 
     app.dispose();
@@ -142,7 +180,9 @@ void main() {
       highlightColor: const Color(0x1404D99A),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       pageTransitionsTheme: const PageTransitionsTheme(
-        builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
+        builders: {
+          TargetPlatform.android: ParallaxBackPageTransitionsBuilder(),
+        },
       ),
     );
 
@@ -159,38 +199,50 @@ void main() {
       expect(merged.splashColor, base.splashColor);
       expect(merged.highlightColor, base.highlightColor);
       expect(merged.materialTapTargetSize, base.materialTapTargetSize);
-      expect(merged.pageTransitionsTheme.builders.keys, base.pageTransitionsTheme.builders.keys);
       expect(
-        merged.pageTransitionsTheme.builders[TargetPlatform.android]?.runtimeType,
+        merged.pageTransitionsTheme.builders.keys,
+        base.pageTransitionsTheme.builders.keys,
+      );
+      expect(
+        merged
+            .pageTransitionsTheme
+            .builders[TargetPlatform.android]
+            ?.runtimeType,
         base.pageTransitionsTheme.builders[TargetPlatform.android]?.runtimeType,
       );
     }
   });
 
-  testWidgets('TDesign 组件无需额外 TDTheme 包裹即可渲染并读取自定义主题', (WidgetTester tester) async {
+  testWidgets('TDesign 组件无需额外 TDTheme 包裹即可渲染并读取自定义主题', (
+    WidgetTester tester,
+  ) async {
     final base = ThemeData(
       brightness: Brightness.dark,
       scaffoldBackgroundColor: const Color(0xFF111112),
     );
     final theme = applyTDesignTheme(base, dark: true);
 
-    await tester.pumpWidget(MaterialApp(
-      theme: theme,
-      home: Scaffold(
-        body: Builder(builder: (context) {
-          expect(context.tTheme.brandColor, const Color(0xFF04D99A));
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TButton(onPressed: null, child: Text('TDesign 按钮')),
-                TText('TDesign 文本'),
-              ],
-            ),
-          );
-        }),
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              expect(context.tTheme.brandColor, const Color(0xFF04D99A));
+              return const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TButton(onPressed: null, child: Text('TDesign 按钮')),
+                    TText('TDesign 文本'),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
       ),
-    ));
+    );
     await tester.pump();
 
     expect(tester.takeException(), isNull);

@@ -13,8 +13,9 @@ class MineTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 订阅全局状态：位于当前激活 Tab 时随设置变化（输入法、主题等）刷新
+    final app = AppScope.of(context);
     final p = app.profile;
-    final gradeLine = p.goal.isEmpty ? p.grade : '${p.grade} · ${p.goal}';
 
     final profileCard = CardBox(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -38,40 +39,16 @@ class MineTab extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(18, w: FontWeight.w700, color: C.strong)),
-                  const SizedBox(height: 3),
-                  Text(gradeLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(12, color: C.text2)),
-                ],
+              child: Text(
+                p.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ts(18, w: FontWeight.w700, color: C.strong),
               ),
             ),
             Icon(LucideIcons.chevronRight, size: 20, color: C.text3),
           ],
         ),
-      ),
-    );
-
-    final recordsCard = CardBox(
-      padding: const EdgeInsets.all(16),
-      onTap: () => app.openSheet('products'),
-      ripple: true,
-      child: Row(
-        children: [
-          Text('批改记录', style: ts(16, w: FontWeight.w600, color: C.text)),
-          const SizedBox(width: 8),
-          Text('${app.history.length} 条',
-              style: ts(16, w: FontWeight.w700, color: C.strong)),
-          const Spacer(),
-          Icon(LucideIcons.chevronRight, size: 20, color: C.text3),
-        ],
       ),
     );
 
@@ -82,59 +59,67 @@ class MineTab extends StatelessWidget {
           ListRow(
             icon: LucideIcons.keyboard,
             title: '输入法',
-            value: app.settings.imeEnabled ? '内置 · 完整词库' : '系统键盘',
+            value: app.settings.imeEnabled ? '内置输入法' : '系统键盘',
             trailing: LucideIcons.chevronsUpDown,
             ripple: true,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             rippleRadius: const BorderRadius.vertical(top: Radius.circular(18)),
             key: const ValueKey('ime-source-row'),
             onTap: () async {
-              final cur = app.settings.imeEnabled ? 'full' : 'system';
+              final cur = app.settings.imeEnabled ? 'builtin' : 'system';
               final v = await showChoiceSheet(
                 context,
                 title: '输入法',
+                subtitle: '选择系统键盘或内置输入法',
                 options: const [
                   MapEntry('系统键盘', 'system'),
-                  MapEntry('内置 · 完整词库', 'full'),
+                  MapEntry('内置输入法', 'builtin'),
                 ],
                 value: cur,
                 iconOf: (v) => v == 'system'
                     ? LucideIcons.smartphone
-                    : LucideIcons.database,
+                    : LucideIcons.keyboard,
               );
               if (v == null || v == cur) return;
-              app.setImeEnabled(v == 'full');
+              app.setImeEnabled(v == 'builtin');
             },
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
-            child: Divider1(),
-          ),
-          ListRow(
-            key: const ValueKey('ime-mode-row'),
-            icon: LucideIcons.layoutGrid,
-            title: '输入模式',
-            value: app.settings.imeLayout == 't9' ? '九键' : '全拼',
-            trailing: LucideIcons.chevronsUpDown,
-            ripple: true,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            onTap: () async {
-              final cur = app.settings.imeLayout == 't9' ? 't9' : 'qwerty';
-              final v = await showChoiceSheet(
-                context,
-                title: '输入模式',
-                options: const [
-                  MapEntry('全拼', 'qwerty'),
-                  MapEntry('九键', 't9'),
-                ],
-                value: cur,
-                iconOf: (v) => v == 't9'
-                    ? LucideIcons.grid3x3
-                    : LucideIcons.layoutGrid,
-              );
-              if (v != null) app.setImeLayout(v);
-            },
-          ),
+          // 系统键盘模式下不显示「输入模式」，仅使用内置输入法时才出现
+          if (app.settings.imeEnabled) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Divider1(),
+            ),
+            ListRow(
+              icon: app.settings.imeLayout == 't9'
+                  ? LucideIcons.grid3x3
+                  : LucideIcons.keyboard,
+              title: '输入模式',
+              value: app.settings.imeLayout == 't9' ? '九键' : '全拼',
+              trailing: LucideIcons.chevronsUpDown,
+              ripple: true,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              key: const ValueKey('ime-mode-row'),
+              onTap: () async {
+                final cur = app.settings.imeLayout == 't9' ? 't9' : 'qwerty';
+                final v = await showChoiceSheet(
+                  context,
+                  title: '输入模式',
+                  subtitle: '选择内置输入法的键位布局',
+                  options: const [
+                    MapEntry('全拼', 'qwerty'),
+                    MapEntry('九键', 't9'),
+                  ],
+                  value: cur,
+                  iconOf: (v) => v == 't9'
+                      ? LucideIcons.grid3x3
+                      : LucideIcons.keyboard,
+                );
+                if (v == null || v == cur) return;
+                app.setImeLayout(v);
+              },
+            ),
+          ],
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
             child: Divider1(),
@@ -225,7 +210,7 @@ class MineTab extends StatelessWidget {
       ),
     );
 
-    // 内容列宽与「编辑资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称
+    // 内容列宽与「个人资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称
     return MaxWidthFrame(
       maxWidth: kSheetMaxWidth,
       child: Column(
@@ -240,7 +225,6 @@ class MineTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     profileCard,
-                    recordsCard,
                     settingsCard,
                     aboutCard,
                     footer,

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 /* 拾学 AI · 主题 token：深色 / 浅色两套语义色，通过 C.xxx 读取 */
@@ -168,11 +170,44 @@ class C {
   static Color get redSoft => _p.redSoft;
 
   /// Android 风格按压波纹：浅色黑 12%，深色白 16%
-  static Color get ripple => dark ? const Color(0x29FFFFFF) : const Color(0x1F000000);
+  static Color get ripple =>
+      dark ? const Color(0x29FFFFFF) : const Color(0x1F000000);
 
   /* 兼容旧名 */
   static Color get lineTint => _p.line;
 }
+
+/// 全局系统栏样式：状态栏透明沉浸、关闭系统对比度蒙层（否则部分 ROM 会在顶部
+/// 叠一层灰底），状态栏/导航栏图标随明暗主题切换。
+/// 通过根节点 AnnotatedRegion 每帧生效，避免 MaterialApp 默认样式或页面退出后
+/// 残留的旧样式把状态栏图标/底色改回去。
+SystemUiOverlayStyle appSystemUiStyle({bool? dark, Color? bg}) {
+  final d = dark ?? C.dark;
+  final b = bg ?? C.bg;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: d ? Brightness.light : Brightness.dark,
+    statusBarBrightness: d ? Brightness.dark : Brightness.light,
+    systemStatusBarContrastEnforced: false,
+    systemNavigationBarColor: b,
+    systemNavigationBarIconBrightness: d ? Brightness.light : Brightness.dark,
+    systemNavigationBarDividerColor: Colors.transparent,
+    systemNavigationBarContrastEnforced: false,
+  );
+}
+
+/// 固定深色全屏页（HTML 运行页、图片/函数图像查看器、语音浮层）的系统栏样式：
+/// 背景恒为深色，状态栏图标必须为浅色，不受全局浅色主题影响。
+const SystemUiOverlayStyle kDarkSystemUiStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarColor: Color(0xFF0A0A0C),
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemNavigationBarDividerColor: Colors.transparent,
+  systemNavigationBarContrastEnforced: false,
+);
 
 class Accent {
   final String key;
@@ -213,8 +248,20 @@ class Accent {
 
 /// 主题色固定为青绿，不再提供其它颜色切换
 final List<Accent> kAccents = [
-  const Accent('green', '青绿', Color(0xFF04D99A), Color(0xFF04231A), Color(0xFF1FE4AC), Color(0xFF03C08A), Color(0xFF2BE3AE),
-      Color(0xFF05A97E), Color(0xFFFFFFFF), Color(0xFF04BD8B), Color(0xFF049673), Color(0xFF059E78)),
+  const Accent(
+    'green',
+    '青绿',
+    Color(0xFF04D99A),
+    Color(0xFF04231A),
+    Color(0xFF1FE4AC),
+    Color(0xFF03C08A),
+    Color(0xFF2BE3AE),
+    Color(0xFF05A97E),
+    Color(0xFFFFFFFF),
+    Color(0xFF04BD8B),
+    Color(0xFF049673),
+    Color(0xFF059E78),
+  ),
 ];
 
 /// 外观模式选择面板里的简易对话预览：
@@ -224,7 +271,8 @@ class ThemePreview extends StatelessWidget {
   final String mode;
   final Accent accent;
 
-  const ThemePreview(this.mode, {Key? key, required this.accent}) : super(key: key);
+  const ThemePreview(this.mode, {Key? key, required this.accent})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +299,10 @@ class ThemePreview extends StatelessWidget {
             Align(
               alignment: Alignment.centerRight,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: hex,
                   borderRadius: const BorderRadius.only(
@@ -278,7 +329,10 @@ class ThemePreview extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: pal.card,
                   borderRadius: const BorderRadius.only(
@@ -304,7 +358,10 @@ class ThemePreview extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: pal.card,
                   borderRadius: const BorderRadius.only(
@@ -343,11 +400,19 @@ TextStyle ts(
   double? h,
   double ls = 0,
 }) {
-  return TextStyle(fontSize: size, fontWeight: w, color: color ?? C.text, height: h, letterSpacing: ls, fontFamily: kFont);
+  return TextStyle(
+    fontSize: size,
+    fontWeight: w,
+    color: color ?? C.text,
+    height: h,
+    letterSpacing: ls,
+    fontFamily: kFont,
+  );
 }
 
 /* 拾学 AI · TDesign 全局主题：把现有 C / Accent 映射为 TDesign Token（AARRGGBB 十六进制） */
-String _tdHex(Color c) => '#${c.toARGB32().toRadixString(16).padLeft(8, '0').toUpperCase()}';
+String _tdHex(Color c) =>
+    '#${c.toARGB32().toRadixString(16).padLeft(8, '0').toUpperCase()}';
 
 Map<String, String> _tdColors(
   _Pal pal, {
@@ -403,7 +468,11 @@ TThemeData get _tdTokens {
       ),
     },
   };
-  final parsed = TThemeData.fromJson('shixue', jsonEncode(json), darkName: 'shixueDark');
+  final parsed = TThemeData.fromJson(
+    'shixue',
+    jsonEncode(json),
+    darkName: 'shixueDark',
+  );
   final tokens = parsed ?? TThemeData.defaultData();
   _tdTokensCache = tokens;
   return tokens;
@@ -415,4 +484,43 @@ ThemeData applyTDesignTheme(ThemeData base, {required bool dark}) {
   final tokens = _tdTokens;
   final TThemeData token = dark ? (tokens.dark ?? tokens) : tokens.light;
   return base.mergeExtension<TThemeData>(token);
+}
+
+/// 全局滚动行为：除底部弹层外，全站滚动区域统一使用 iOS 风格回弹（bounce），
+/// 同时去掉 Android 默认的拉伸/荧光边缘提示，避免两种反馈叠加。
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+  }
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
+}
+
+/// 底部弹层（bottom sheet）内部滚动行为：保持边界夹紧，不启用回弹。
+class SheetScrollBehavior extends MaterialScrollBehavior {
+  const SheetScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) {
+    return const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+  }
+
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    return child;
+  }
 }

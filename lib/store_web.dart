@@ -1,6 +1,9 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
 import 'dart:html' as html;
+import 'dart:typed_data';
+
+import 'models.dart';
 
 const _storageKey = 'shixue_data_v1';
 
@@ -141,6 +144,38 @@ Future<String?> _readImageAsDataUrl(html.File file) async {
   }
 }
 
+/// 选择文档并读出原始字节；取消返回 null
+Future<PickedDoc?> pickDocument() async {
+  try {
+    final file = await _chooseFile(
+      '.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.json,.xlsx,.xls,.epub,.mobi,application/pdf,image/*',
+    );
+    if (file == null) return null;
+    final reader = html.FileReader();
+    final completer = Completer<Uint8List?>();
+    reader.onLoadEnd.listen((_) {
+      final r = reader.result;
+      Uint8List? out;
+      if (r is ByteBuffer) {
+        out = Uint8List.view(r);
+      } else if (r is Uint8List) {
+        out = r;
+      }
+      if (!completer.isCompleted) completer.complete(out);
+    });
+    reader.onError.listen((_) {
+      if (!completer.isCompleted) completer.complete(null);
+    });
+    reader.readAsArrayBuffer(file);
+    final bytes = await completer.future;
+    if (bytes == null || bytes.isEmpty) return null;
+    final name = file.name.trim();
+    return PickedDoc(name.isEmpty ? 'document' : name, bytes);
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<String?> exportFile(String name, String content) async {
   try {
     final blob = html.Blob([content], 'application/json;charset=utf-8');
@@ -175,5 +210,22 @@ Future<String?> importFile() async {
     return await completer.future;
   } catch (_) {
     return null;
+  }
+}
+
+Future<bool> downloadImageBytes(String name, Uint8List bytes) async {
+  try {
+    final blob = html.Blob([bytes], 'image/png');
+    final url = html.Url.createObjectUrlFromBlob(blob);
+    final anchor = html.AnchorElement(href: url)
+      ..download = name
+      ..style.display = 'none';
+    html.document.body?.append(anchor);
+    anchor.click();
+    anchor.remove();
+    Timer(const Duration(seconds: 1), () => html.Url.revokeObjectUrl(url));
+    return true;
+  } catch (_) {
+    return false;
   }
 }
