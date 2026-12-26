@@ -51,7 +51,10 @@ class _AskTabState extends State<AskTab> {
   /// 流式生成期间收回默认值，避免每帧花时间遍历整段历史消息。
   static const double _allCardsCacheExtent = 200000;
 
-  final _scroll = ScrollController();
+  /// 以底部为锚点的控制器：内容高度变化时在同一帧布局内同步贴底（见文件末尾）
+  late final _scroll = _BottomAnchorController(
+    shouldPin: () => _stickBottom && !_pinDuringJump,
+  );
   final _input = ImeTextController();
   final _focus = FocusNode();
   // 输入内容变化时只通知输入栏右侧的按钮区切换（+ ↔ 发送），
@@ -80,6 +83,9 @@ class _AskTabState extends State<AskTab> {
   int _pinBottomTicks = 0;
   String _lastSession = '';
   int _lastCount = 0;
+
+  /// 点击「回到底部」的平滑滚动动画期间暂停布局期同步贴底，避免动画被首帧直接拉到底
+  bool _pinDuringJump = false;
 
   /// 微信式加号面板是否展开（在输入栏下方内联展开）
   bool _panelOpen = false;
@@ -168,6 +174,7 @@ class _AskTabState extends State<AskTab> {
       final dist = (target - pos.pixels).abs();
       if (dist > 0.5) {
         final ms = (dist * 0.18).clamp(160, 320).round();
+        _pinDuringJump = true;
         _scroll
             .animateTo(
               target,
@@ -175,6 +182,7 @@ class _AskTabState extends State<AskTab> {
               curve: Curves.easeOutCubic,
             )
             .whenComplete(() {
+              _pinDuringJump = false;
               if (!mounted) return;
               _stickBottom = true;
               _updateToBottom();
@@ -520,6 +528,7 @@ class _AskTabState extends State<AskTab> {
       _lastCount = app.ask.messages.length;
       _stickBottom = true;
       _pinBottomTicks = 8;
+      _showToBottom.value = false;
     } else if (app.ask.messages.length != _lastCount) {
       _lastCount = app.ask.messages.length;
       _stickBottom = true;
@@ -1452,5 +1461,60 @@ class _AskTabState extends State<AskTab> {
         },
       ),
     );
+  }
+}
+
+/// 以底部为锚点的滚动控制器。
+///
+/// ListView 对未测量的长消息使用估算高度，切换会话时若等到 postFrameCallback
+/// 才 jumpTo 到底部，中间态会被绘制出来，形成「先跳到底、再上串下跳」的抖动。
+/// 这里通过 [ScrollPosition.correctForNewDimensions] 在 RenderViewport 的布局
+/// 循环内同帧把 offset 修正到新的 maxScrollExtent，返回 false 让同帧重新布局
+/// 直到收敛，因此首帧绘制即为最终贴底位置，静态且无弹跳。
+class _BottomAnchorController extends ScrollController {
+  _BottomAnchorController({required this.shouldPin});
+
+  final bool Function() shouldPin;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) {
+    return _BottomAnchorPosition(
+      physics: physics,
+      context: context,
+      initialPixels: initialScrollOffset,
+      keepScrollOffset: keepScrollOffset,
+      oldPosition: oldPosition,
+      shouldPin: shouldPin,
+    );
+  }
+}
+
+class _BottomAnchorPosition extends ScrollPositionWithSingleContext {
+  _BottomAnchorPosition({
+    required super.physics,
+    required super.context,
+    super.initialPixels,
+    super.keepScrollOffset,
+    super.oldPosition,
+    required this.shouldPin,
+  });
+
+  final bool Function() shouldPin;
+
+  @override
+  bool correctForNewDimensions(
+    ScrollMetrics oldPosition,
+    ScrollMetrics newPosition,
+  ) {
+    if (shouldPin() && newPosition.maxScrollExtent > pixels) {
+      // 同帧把滚动位置推到最新底部；返回 false 触发 RenderViewport 立即重排
+      correctPixels(newPosition.maxScrollExtent);
+      return false;
+    }
+    return super.correctForNewDimensions(oldPosition, newPosition);
   }
 }
