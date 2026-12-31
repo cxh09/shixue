@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'safe_log.dart';
 import 'models.dart';
 
 /* 原生能力桥：选图、分享、文件导入导出、设备信息（语音识别见 speech.dart） */
@@ -10,8 +11,19 @@ class Native {
     try {
       final d = await _ch.invokeMethod<String>('filesDir');
       if (d != null && d.isNotEmpty) return d;
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     return '';
+  }
+
+  /// 确保相机运行时权限已授予（拍照前置条件，见 MainActivity.ensureCameraPermission）。
+  /// 用户拒绝或通道不可用时返回 false。
+  static Future<bool> ensureCameraPermission() async {
+    try {
+      final ok = await _ch.invokeMethod<bool>('ensureCameraPermission');
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// source: 'camera' | 'gallery'
@@ -125,11 +137,59 @@ class Native {
     }
   }
 
+  /// AI 请求进行期间开启 Android 前台保活服务，结束后关闭。
+  /// [title] 为对话标题，[phase] 为 'text'（生成中）或 'card'（生成卡片中），
+  /// 显示在保活通知里；桌面/测试环境无原生实现时静默忽略。
+  static Future<void> setGenerating(
+    bool active, {
+    String title = '',
+    String phase = 'text',
+  }) async {
+    try {
+      await _ch.invokeMethod<bool>('setGenerating', {
+        'active': active,
+        'title': title,
+        'phase': phase,
+      });
+    } catch (e) { logIgnored(e); }
+  }
+
+  /// 生成完毕后发一条结果通知：标题为对话标题，内容为回答摘要。
+  /// Android 13+ 未授予通知权限或无原生实现时静默忽略。
+  static Future<void> notifyResult(String title, String text) async {
+    try {
+      await _ch.invokeMethod<bool>('notifyResult', {
+        'title': title,
+        'text': text,
+      });
+    } catch (e) { logIgnored(e); }
+  }
+
   static Future<Map<String, dynamic>> deviceInfo() async {
     try {
       final m = await _ch.invokeMethod('deviceInfo');
       if (m is Map) return Map<String, dynamic>.from(m);
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     return <String, dynamic>{};
+  }
+
+  /// 手机同步弹层期间保持屏幕常亮（避免电脑端等待扫码时息屏）；
+  /// 无原生实现（桌面 / Web / 测试）时静默忽略。
+  static Future<void> keepScreenOn(bool keep) async {
+    try {
+      await _ch.invokeMethod<bool>('keepScreen', {'keep': keep});
+    } catch (e) { logIgnored(e); }
+  }
+
+  /// 用系统扫码能力从本地图片中识别二维码/条码，返回第一个结果原文；
+  /// 未识别到或平台无原生实现时返回 null。
+  static Future<String?> decodeQrFromImage(List<int> bytes) async {
+    try {
+      final r = await _ch.invokeMethod<String>('decodeQrFromImage', {
+        'bytes': bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+      });
+      if (r != null && r.isNotEmpty) return r;
+    } catch (e) { logIgnored(e); }
+    return null;
   }
 }

@@ -42,8 +42,9 @@ void main() {
     expect(mid, lessThan(maxShift - 5));
     // 抽屉面板内容已在树中
     expect(find.byKey(const ValueKey('drawer-panel')), findsOneWidget);
-    // 抽屉只保留对话记录，不再重复底部 Tab 的置顶入口
-    expect(find.text('置顶'), findsNothing);
+    // 抽屉会话同列分为「置顶 / 最近」两段，不再重复底部 Tab 的置顶入口
+    expect(find.byKey(const ValueKey('drawer-section-pinned')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-section-recent')), findsOneWidget);
     expect(find.text('自主答疑'), findsNothing);
 
     // 打开完成：页面停在「面板宽度 × 0.9」处（面板右缘压住页面左缘一小条）
@@ -235,7 +236,8 @@ void main() {
     app.touch();
     await tester.pump(const Duration(milliseconds: 500));
     final drawer = find.byKey(const ValueKey('drawer-panel'));
-    expect(find.descendant(of: drawer, matching: find.text('会话')), findsOneWidget);
+    expect(find.descendant(of: drawer, matching: find.byKey(const ValueKey('drawer-section-pinned'))), findsOneWidget);
+    expect(find.descendant(of: drawer, matching: find.byKey(const ValueKey('drawer-section-recent'))), findsOneWidget);
     expect(find.descendant(of: drawer, matching: find.text('批改记录')), findsNothing);
     expect(find.descendant(of: drawer, matching: find.textContaining('导数怎么判断单调性')), findsWidgets);
 
@@ -249,8 +251,62 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     final drawer2 = find.byKey(const ValueKey('drawer-panel'));
     expect(find.descendant(of: drawer2, matching: find.text('批改记录')), findsOneWidget);
-    expect(find.descendant(of: drawer2, matching: find.text('会话')), findsNothing);
+    expect(find.descendant(of: drawer2, matching: find.byKey(const ValueKey('drawer-section-pinned'))), findsNothing);
+    expect(find.descendant(of: drawer2, matching: find.byKey(const ValueKey('drawer-section-recent'))), findsNothing);
     expect(find.descendant(of: drawer2, matching: find.textContaining('单调性错题')), findsWidgets);
+    app.dispose();
+  });
+
+  testWidgets('侧边栏阴影：随打开进度从浅到深（拖动跟手、全开最深）', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await tester.runAsync(() async {
+      await app.init();
+    });
+    await tester.pumpWidget(ShixueApp(app));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // 找面板投影（面板 DecoratedBox 的 boxShadow 第一色透明度）
+    double? shadowAlpha() {
+      final finder = find.byWidgetPredicate(
+        (w) =>
+            w is DecoratedBox &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).boxShadow != null &&
+            (w.decoration as BoxDecoration).boxShadow!.isNotEmpty &&
+            (w.decoration as BoxDecoration).boxShadow!.first.blurRadius == 50,
+      );
+      if (finder.evaluate().isEmpty) return null;
+      final d = tester.widget<DecoratedBox>(finder.first).decoration
+          as BoxDecoration;
+      return d.boxShadow!.first.color.a;
+    }
+
+    // 刚开始打开：阴影很浅（< 0.5）
+    app.drawerOpen = true;
+    app.touch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final early = shadowAlpha();
+    expect(early, isNotNull, reason: '打开中应有面板投影');
+    expect(early!, lessThan(0.5), reason: '刚拉开时阴影应浅于全开');
+
+    // 全开：阴影最深 50% 黑
+    await tester.pump(const Duration(milliseconds: 700));
+    final full = shadowAlpha();
+    expect(full, closeTo(0.5, 0.01), reason: '全开时阴影最深');
+
+    // 拖动/关闭中段：阴影随进度变浅但不为 0（关闭时长 280ms，取 100ms 处）
+    app.drawerOpen = false;
+    app.touch();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final mid = shadowAlpha();
+    expect(mid, isNotNull);
+    expect(mid!, greaterThan(0.03), reason: '关闭中段阴影仍存在');
+    expect(mid, lessThan(0.5), reason: '关闭中段阴影比全开浅');
     app.dispose();
   });
 }

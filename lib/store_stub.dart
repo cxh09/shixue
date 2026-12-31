@@ -12,6 +12,8 @@ Future<void> clearData() async {}
 
 Future<String?> pickImage(String source) async => null;
 
+Future<List<String>> pickMultiImages() async => const [];
+
 Future<PickedDoc?> pickDocument() async => null;
 
 Future<String?> exportFile(String name, String content) async => null;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'safe_log.dart';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -134,13 +135,13 @@ const String _probeHook = r'''
         count++;
         if (count > 40) return;
         logs.push(level + ': ' + Array.prototype.slice.call(args).map(fmt).join(' '));
-      } catch (e) {}
+      } catch (e) { logIgnored(e); }
     }
     ['log','info','warn','error'].forEach(function(k){
       var orig = console[k];
       console[k] = function(){
         push(k, arguments);
-        try { orig.apply(console, arguments); } catch (e) {}
+        try { orig.apply(console, arguments); } catch (e) { logIgnored(e); }
       };
     });
     window.addEventListener('error', function(e){
@@ -169,7 +170,7 @@ const String _probeHook = r'''
         return JSON.stringify({logs: ['error: 读取页面失败：' + e], textLength: 0, sample: '', literalEscapes: 0});
       }
     };
-  } catch (e) {}
+  } catch (e) { logIgnored(e); }
 })();
 </script>
 ''';
@@ -186,7 +187,7 @@ String injectHtmlProbeScript(String html, {String? postMessageId}) {
         '    try {\n'
         '      var raw = (window.__shixueProbeRead ? window.__shixueProbeRead() : "");\n'
         '      parent.postMessage(JSON.stringify({__shixueHtmlProbe: \'$safeId\', payload: raw}), "*");\n'
-        '    } catch (e) {}\n'
+        '    } catch (e) { logIgnored(e); }\n'
         '  }\n'
         '  if (document.readyState === "complete") { setTimeout(send, 900); }\n'
         '  else { window.addEventListener("load", function(){ setTimeout(send, 900); }); }\n'

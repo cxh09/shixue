@@ -18,9 +18,10 @@ void main() {
     return app;
   }
 
-  // 底部 tab 文案为 10.5 号字，借此与顶部同名标题区分
+  // 底部 tab 伸缩标签文字为 14 号字，借此与顶部同名标题区分
+  // （未选中项文字收起为 0 宽但仍可被查找、点击）
   Finder tabText(String label) => find.byWidgetPredicate((w) =>
-      w is Text && w.data == label && w.style?.fontSize == 10.5);
+      w is Text && w.data == label && w.style?.fontSize == 14.0);
 
   testWidgets('底部导航从左到右为 答疑/每日/应用/我的，且显示「应用」',
       (WidgetTester tester) async {

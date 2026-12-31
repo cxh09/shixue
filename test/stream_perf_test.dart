@@ -236,7 +236,6 @@ void main() {
     final app = AppState();
     await app.init();
     app.settings
-      ..mode = 'llm'
       ..llmBaseUrl = 'http://127.0.0.1:${server.port}/v1'
       ..llmKey = 'sk-test'
       ..llmModel = 'deepseek-chat';

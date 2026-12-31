@@ -42,8 +42,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.release
-            minifyEnabled = false
-            shrinkResources = false
+            // 代码压缩混淆 + 资源裁剪，减小包体并提高反编译成本
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     lint {
@@ -62,6 +64,12 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // 本地图片识别二维码（扫一扫 → 从相册识别）：
+    // 与 mobile_scanner 插件内置的 ML Kit 条码识别同版本，不额外引入新版本冲突
+    implementation 'com.google.mlkit:barcode-scanning:17.2.0'
 }
 
 flutter {

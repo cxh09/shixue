@@ -1,11 +1,15 @@
 package com.cxh09.shixue
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.ContentValues
 import android.content.Intent
-import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.BitmapFactory
@@ -28,12 +32,19 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import android.graphics.Color
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -64,15 +75,14 @@ class MainActivity : FlutterActivity() {
     private var pendingImportResult: MethodChannel.Result? = null
     private var pendingDocResult: MethodChannel.Result? = null
 
+    /* ---------- 相机权限（拍照前置申请） ---------- */
+    private var pendingCameraPermResult: MethodChannel.Result? = null
+
+    /* ---------- AI 回复期间的前台保活 ---------- */
+    private var generating = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        // 在 Flutter 首帧前确定方向：平板锁定横屏，手机锁定竖屏，
-        // 避免应用启动后再旋转导致首帧按旧尺寸布局。
-        val smallestWidth = resources.configuration.smallestScreenWidthDp
-        requestedOrientation = if (smallestWidth >= 600) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        // 不锁定方向：系统随传感器自由旋转，Flutter 侧按当前横竖屏切换 UI
         super.onCreate(savedInstanceState)
         // 等价于新版模板的 enableEdgeToEdge()：用 WindowInsetsController 声明式接管系统栏
         // （窗口获得 APPEARANCE_CONTROLLED），并把对比度遮罩关掉。
@@ -97,6 +107,10 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "filesDir" -> result.success(filesDir.absolutePath)
                     "pickImage" -> handlePickImage(call.argument<String>("source") ?: "gallery", result)
+                    "decodeQrFromImage" -> handleDecodeQrFromImage(
+                        call.argument<ByteArray>("bytes"),
+                        result
+                    )
                     "share" -> handleShare(call.argument<String>("text") ?: "", result)
                     "exportFile" -> handleExport(
                         call.argument<String>("name") ?: "shixue-data.json",
@@ -106,7 +120,35 @@ class MainActivity : FlutterActivity() {
                     "importFile" -> handleImport(result)
                     "pickDocument" -> handlePickDocument(result)
                     "deviceInfo" -> result.success(deviceInfo())
+                    "keepScreen" -> {
+                        // 手机同步弹层期间保持屏幕常亮，避免电脑端等扫码时息屏
+                        val keep = call.argument<Boolean>("keep") == true
+                        runOnUiThread {
+                            if (keep) {
+                                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+                        result.success(true)
+                    }
                     "perfStats" -> result.success(perfStats())
+                    "ensureCameraPermission" -> ensureCameraPermission(result)
+                    "setGenerating" -> {
+                        setGenerating(
+                            call.argument<Boolean>("active") == true,
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("phase") ?: "text"
+                        )
+                        result.success(true)
+                    }
+                    "notifyResult" -> {
+                        notifyResult(
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("text") ?: ""
+                        )
+                        result.success(true)
+                    }
                     "shareImage" -> handleShareImage(
                         call.argument<ByteArray>("bytes"),
                         call.argument<String>("name") ?: "share.png",
@@ -132,6 +174,151 @@ class MainActivity : FlutterActivity() {
     }
 
     /* ======================= 设备能力探测 ======================= */
+
+    /**
+     * 拍照前的相机权限保障：
+     * 应用在 Manifest 中声明了 CAMERA 权限（扫码使用），而 Android 规定
+     * 「声明了 CAMERA 权限但未授予时调用 ACTION_IMAGE_CAPTURE 会被系统拒绝」，
+     * 因此拍照前必须确保运行时权限已授予，否则部分机型直接失败。
+     */
+    private fun ensureCameraPermission(result: MethodChannel.Result) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        pendingCameraPermResult = result
+        try {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.CAMERA),
+                REQ_CAMERA_PERM
+            )
+        } catch (e: Throwable) {
+            pendingCameraPermResult = null
+            result.success(false)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CAMERA_PERM) {
+            val r = pendingCameraPermResult
+            pendingCameraPermResult = null
+            r?.success(
+                grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED
+            )
+        }
+    }
+
+    /* ======================= AI 回复前台保活 ======================= */
+
+    /**
+     * 仅在有进行中的 AI 请求时开启前台服务与唤醒锁，请求结束立即停止。
+     * 后台启动前台服务受 Android 12+ 限制或 ROM 拦截时静默降级，不影响请求本身。
+     * [title] / [phase] 透传给前台服务的通知：标题为对话标题，
+     * phase 为 text（生成中）或 card（生成卡片中）。
+     * 服务已在运行时重复 start 会走 onStartCommand，用于刷新通知内容。
+     */
+    private fun setGenerating(active: Boolean, title: String = "", phase: String = "text") {
+        generating = active
+        try {
+            if (active) {
+                maybeRequestNotificationPermission()
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, AiForegroundService::class.java).apply {
+                        putExtra("title", title)
+                        putExtra("phase", phase)
+                    }
+                )
+            } else {
+                stopService(Intent(this, AiForegroundService::class.java))
+            }
+        } catch (_: Throwable) {
+            if (active) generating = false
+        }
+    }
+
+    /**
+     * 生成完毕后的结果通知：标题为对话标题，内容为回答摘要（单行截断）。
+     * 独立于保活通知：常驻可划掉，点击回到应用。
+     */
+    private fun notifyResult(title: String, text: String) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) return
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(
+                    RESULT_CHANNEL_ID,
+                    "AI 回复结果",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "AI 生成完毕后展示回答摘要"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+            val preview = text
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .take(120)
+                .ifEmpty { "回答已生成" }
+            val open = PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val n = androidx.core.app.NotificationCompat.Builder(this, RESULT_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle(title.ifBlank { "拾学 AI" })
+                .setContentText(preview)
+                .setStyle(
+                    androidx.core.app.NotificationCompat.BigTextStyle()
+                        .bigText(text.replace(Regex("\\s+"), " ").trim().take(600))
+                )
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .build()
+            nm.notify(RESULT_NOTI_ID, n)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Android 13+ 首次生成时申请一次通知权限，让保活通知在状态栏可见；拒绝后不再打扰 */
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val prefs = getSharedPreferences("shixue_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("noti_perm_requested", false)) return
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        try {
+            prefs.edit().putBoolean("noti_perm_requested", true).apply()
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQ_NOTI_PERM
+            )
+        } catch (_: Throwable) {
+        }
+    }
 
     private fun hasSpeechService(): Boolean {
         // 语音识别由 App 端录音后调用腾讯云一句话识别，不依赖系统语音服务，
@@ -295,6 +482,45 @@ class MainActivity : FlutterActivity() {
                 runOnUiThread { finishImage("data:image/jpeg;base64,$b64") }
             } catch (e: Throwable) {
                 runOnUiThread { finishImageError("图片处理失败") }
+            }
+        }.start()
+    }
+
+    /* ======================= 本地图片识别二维码 ======================= */
+
+    /**
+     * 扫一扫 → 从相册识别：用与扫码相机相同的 ML Kit 条码识别模型解码本地图片，
+     * 返回第一个识别结果原文（未识别到时返回 null，不抛异常）。
+     * 识别在后台线程执行，完成后切回主线程返回结果。
+     */
+    private fun handleDecodeQrFromImage(bytes: ByteArray?, result: MethodChannel.Result) {
+        if (bytes == null || bytes.isEmpty()) {
+            result.success(null)
+            return
+        }
+        Thread {
+            try {
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bitmap == null) {
+                    runOnUiThread { result.success(null) }
+                    return@Thread
+                }
+                val image = InputImage.fromBitmap(bitmap, 0)
+                val scanner = BarcodeScanning.getClient(
+                    BarcodeScannerOptions.Builder()
+                        .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+                        .build()
+                )
+                scanner.process(image)
+                    .addOnSuccessListener { barcodes ->
+                        // 任务回调发生在后台线程，MethodChannel 结果必须切回主线程
+                        val raw = barcodes.firstNotNullOfOrNull { it.rawValue }
+                        runOnUiThread { result.success(raw) }
+                    }
+                    .addOnFailureListener { runOnUiThread { result.success(null) } }
+                    .addOnCompleteListener { scanner.close() }
+            } catch (e: Throwable) {
+                runOnUiThread { result.success(null) }
             }
         }.start()
     }
@@ -541,7 +767,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
             renderTimeoutTask = timeout
-            renderHandler.postDelayed(timeout, 12000)
+            renderHandler.postDelayed(timeout, 15000)
 
             wv.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -554,7 +780,7 @@ class MainActivity : FlutterActivity() {
                         ) { raw ->
                             if (finished || renderResult == null) return@evaluateJavascript
                             val cssH = raw?.trim()?.trim('"')?.toDoubleOrNull() ?: 320.0
-                            val hCss = cssH.toInt().coerceIn(120, 2800)
+                            val hCss = cssH.toInt().coerceIn(120, 4200)
                             val pxH = (hCss * density).toInt().coerceAtLeast(200)
                             try {
                                 webView.layoutParams = FrameLayout.LayoutParams(pxW, pxH).apply {
@@ -586,7 +812,7 @@ class MainActivity : FlutterActivity() {
                                         renderResult = null
                                         r?.success(null)
                                     }
-                                }, 180)
+                                }, 120)
                             } catch (e: Throwable) {
                                 finished = true
                                 cleanupRenderView()
@@ -595,7 +821,7 @@ class MainActivity : FlutterActivity() {
                                 r?.success(null)
                             }
                         }
-                    }, 450)
+                    }, 240)
                 }
             }
 
@@ -934,6 +1160,7 @@ class MainActivity : FlutterActivity() {
             pendingExportResult = null
             pendingImportResult = null
             pendingDocResult = null
+            pendingCameraPermResult = null
         } catch (_: Throwable) {
         }
         super.onDestroy()
@@ -945,6 +1172,10 @@ class MainActivity : FlutterActivity() {
         private const val REQ_EXPORT = 1003
         private const val REQ_IMPORT = 1004
         private const val REQ_PICK_DOC = 1005
+        private const val REQ_CAMERA_PERM = 1006
+        private const val REQ_NOTI_PERM = 1007
+        private const val RESULT_CHANNEL_ID = "shixue_ai_result"
+        private const val RESULT_NOTI_ID = 2028
         private const val MAX_IMAGE_SIDE = 1280
         // Google Play 系统更新的照片选择器（Android 11/12 回移版本）
         private const val GMS_ACTION_PICK_IMAGES = "com.google.android.gms.provider.action.PICK_IMAGES"

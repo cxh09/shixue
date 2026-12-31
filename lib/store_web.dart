@@ -1,5 +1,6 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
+import 'safe_log.dart';
 import 'dart:html' as html;
 import 'dart:typed_data';
 
@@ -35,13 +36,18 @@ Future<void> writeData(String text) async {
 Future<void> clearData() async {
   try {
     html.window.localStorage.remove(_storageKey);
-  } catch (_) {}
+  } catch (e) { logIgnored(e); }
 }
 
-Future<html.File?> _chooseFile(String accept, {bool capture = false}) {
-  final completer = Completer<html.File?>();
+Future<List<html.File>> _chooseFiles(
+  String accept, {
+  bool capture = false,
+  bool multiple = false,
+}) {
+  final completer = Completer<List<html.File>>();
   final input = html.FileUploadInputElement()
     ..accept = accept
+    ..multiple = multiple
     ..style.display = 'none';
   if (capture) input.setAttribute('capture', 'environment');
 
@@ -56,24 +62,24 @@ Future<html.File?> _chooseFile(String accept, {bool capture = false}) {
     focusSub?.cancel();
     try {
       input.remove();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
   }
 
-  void finish(html.File? file) {
+  void finish(List<html.File> files) {
     if (done) return;
     done = true;
     cleanup();
-    if (!completer.isCompleted) completer.complete(file);
+    if (!completer.isCompleted) completer.complete(files);
   }
 
   input.onChange.listen((_) {
     final files = input.files;
-    finish(files != null && files.isNotEmpty ? files.first : null);
+    finish(files != null ? List<html.File>.from(files) : const []);
   });
   // 浏览器文件选择框的 cancel 事件（Chrome 113+ / Safari 16+）
   try {
-    html.EventStreamProvider<html.Event>('cancel').forTarget(input).listen((_) => finish(null));
-  } catch (_) {}
+    html.EventStreamProvider<html.Event>('cancel').forTarget(input).listen((_) => finish(const []));
+  } catch (e) { logIgnored(e); }
   // 兜底：用户点「取消」后窗口重新获得焦点，但不会触发 change 事件；
   // 稍等片刻确认没有选中文件就结束 Future 并清理隐藏 input。
   focusSub = html.window.onFocus.listen((_) {
@@ -81,10 +87,10 @@ Future<html.File?> _chooseFile(String accept, {bool capture = false}) {
     focusTimer = Timer(const Duration(milliseconds: 600), () {
       if (done) return;
       final files = input.files;
-      if (files == null || files.isEmpty) finish(null);
+      if (files == null || files.isEmpty) finish(const []);
     });
   });
-  maxTimer = Timer(const Duration(minutes: 5), () => finish(null));
+  maxTimer = Timer(const Duration(minutes: 5), () => finish(const []));
 
   html.document.body?.append(input);
   input.click();
@@ -93,11 +99,25 @@ Future<html.File?> _chooseFile(String accept, {bool capture = false}) {
 
 Future<String?> pickImage(String source) async {
   try {
-    final file = await _chooseFile('image/*', capture: source == 'camera');
-    if (file == null) return null;
-    return await _readImageAsDataUrl(file);
+    final files = await _chooseFiles('image/*', capture: source == 'camera');
+    if (files.isEmpty) return null;
+    return await _readImageAsDataUrl(files.first);
   } catch (_) {
     return null;
+  }
+}
+
+Future<List<String>> pickMultiImages() async {
+  try {
+    final files = await _chooseFiles('image/*', multiple: true);
+    final out = <String>[];
+    for (final f in files) {
+      final d = await _readImageAsDataUrl(f);
+      if (d != null) out.add(d);
+    }
+    return out;
+  } catch (_) {
+    return const [];
   }
 }
 
@@ -147,10 +167,11 @@ Future<String?> _readImageAsDataUrl(html.File file) async {
 /// 选择文档并读出原始字节；取消返回 null
 Future<PickedDoc?> pickDocument() async {
   try {
-    final file = await _chooseFile(
+    final files = await _chooseFiles(
       '.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.json,.xlsx,.xls,.epub,.mobi,application/pdf,image/*',
     );
-    if (file == null) return null;
+    if (files.isEmpty) return null;
+    final file = files.first;
     final reader = html.FileReader();
     final completer = Completer<Uint8List?>();
     reader.onLoadEnd.listen((_) {
@@ -195,8 +216,9 @@ Future<String?> exportFile(String name, String content) async {
 
 Future<String?> importFile() async {
   try {
-    final file = await _chooseFile('.json,application/json');
-    if (file == null) return null;
+    final files = await _chooseFiles('.json,application/json');
+    if (files.isEmpty) return null;
+    final file = files.first;
     final reader = html.FileReader();
     final completer = Completer<String?>();
     reader.onLoadEnd.listen((_) {

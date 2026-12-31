@@ -24,12 +24,12 @@ void main() {
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
 
-    // 打开「外观模式」为独立路由页
-    app.openSheet('accent');
+    // 打开「外观选项」为独立路由页
+    app.openSheet('appearance');
     await settle();
-    expect(app.sheet, 'accent');
+    expect(app.sheet, 'appearance');
     expect(find.byType(SheetPage), findsOneWidget);
-    expect(find.text('外观模式'), findsOneWidget);
+    expect(find.text('外观选项'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // 页内切换浅色后仍停留在页面
@@ -43,21 +43,21 @@ void main() {
     expect(app.sheet, '');
     expect(find.byType(SheetPage), findsNothing);
 
-    // 嵌套：对话选项 → 模型接入，逐页返回
+    // 嵌套：外观选项 → 模型接入，逐页返回
     app.switchTab('ask');
     await tester.pump(const Duration(milliseconds: 400));
-    app.openSheet('more');
+    app.openAppearance();
     await settle();
-    expect(app.sheet, 'more');
+    expect(app.sheet, 'appearance');
     app.openSettings();
     await settle();
     expect(app.sheet, 'settings');
-    expect(app.sheetBack, ['more']);
+    expect(app.sheetBack, ['appearance']);
     expect(find.text('模型接入'), findsOneWidget);
 
     app.goBack();
     await settle();
-    expect(app.sheet, 'more');
+    expect(app.sheet, 'appearance');
     expect(app.sheetBack, isEmpty);
     app.goBack();
     await settle();

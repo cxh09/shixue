@@ -15,8 +15,9 @@ void main() {
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 400));
 
+    // 大卡片输入框：输入区下方还有工具栏，这里取整张卡片底边（发送按钮底边）
     double inputBottom() =>
-        tester.getBottomLeft(find.byType(PlainInput).first).dy;
+        tester.getBottomLeft(find.byKey(const ValueKey('ask-send-btn'))).dy;
 
     final restBottom = inputBottom();
 

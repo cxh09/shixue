@@ -15,18 +15,39 @@ class AddAction {
   const AddAction(this.icon, this.label, this.value);
 }
 
-/// 微信式加号面板的选项：相册、拍摄
+/// 微信式加号面板的手机端基线选项：相册、拍摄
 const List<AddAction> kImageActions = [
   AddAction(LucideIcons.image, '相册', 'gallery'),
   AddAction(LucideIcons.camera, '拍摄', 'camera'),
 ];
 
-/// 答疑页加号面板：相册、拍摄、文档（PDF / Word / PPT / 文本等）
+/// 答疑页加号面板的手机端基线选项：相册、拍摄、文档（PDF / Word / PPT / 文本等）
 const List<AddAction> kAskAddActions = [
   AddAction(LucideIcons.image, '相册', 'gallery'),
   AddAction(LucideIcons.camera, '拍摄', 'camera'),
   AddAction(LucideIcons.fileText, '文档', 'doc'),
 ];
+
+const AddAction _kPhoneUploadAction =
+    AddAction(LucideIcons.smartphone, '手机联动', 'phone');
+
+/// 根据电脑模式生成图片来源面板选项。
+/// 电脑模式没有摄像头，隐藏「拍摄」，改由专门的「手机联动」扫码同步。
+List<AddAction> imageAddActions(bool pcActive) => pcActive
+    ? const [
+        AddAction(LucideIcons.image, '相册', 'gallery'),
+        _kPhoneUploadAction,
+      ]
+    : kImageActions;
+
+/// 根据电脑模式生成答疑加号面板选项：相册、文档、手机联动（电脑模式）。
+List<AddAction> askAddActions(bool pcActive) => pcActive
+    ? const [
+        AddAction(LucideIcons.image, '相册', 'gallery'),
+        AddAction(LucideIcons.fileText, '文档', 'doc'),
+        _kPhoneUploadAction,
+      ]
+    : kAskAddActions;
 
 /// 微信式加号网格面板：每行 4 格，格子是圆角方块 + 居中图标 + 下方文字。
 /// 既可以作为输入栏下方的内联面板使用，也可以放进底部弹层。
@@ -133,9 +154,17 @@ class AddGridPanel extends StatelessWidget {
   }
 }
 
-/// 以底部弹层形式展示微信式加号面板：返回 'camera' / 'gallery'，取消返回 null
+/// 以底部弹层形式展示微信式加号面板：返回 'camera' / 'gallery' / 'phone'，
+/// 取消返回 null。手机端是「相册 / 拍摄」两格；电脑模式（开发者选项开启）
+/// 隐藏「拍摄」，改为「相册 / 手机联动」，手机联动直接弹出二维码等待手机传图。
 Future<String?> showImageSourceSheet(BuildContext context) {
   final wide = AppLayout.of(context).isWide;
+  final app = AppScope.of(context);
+  final actions = imageAddActions(app.pcActive);
+  final title = app.pcActive ? '添加图片（电脑端）' : '添加图片';
+  final subtitle = app.pcActive
+      ? '手机联动扫码上传，或选择本地图片'
+      : '选择拍摄或从相册上传';
   return trackModalRoute(
     Navigator.of(context, rootNavigator: true),
     showModalBottomSheet<String>(
@@ -154,8 +183,9 @@ Future<String?> showImageSourceSheet(BuildContext context) {
           behavior: const SheetScrollBehavior(),
           child: AddGridPanel(
             roundedTop: true,
-            title: '添加图片',
-            subtitle: '选择拍摄或从相册上传',
+            title: title,
+            subtitle: subtitle,
+            actions: actions,
             padding: EdgeInsets.fromLTRB(12, 22, 12, 18 + bottom),
             onPick: (v) => Navigator.of(ctx).pop(v),
           ),
@@ -165,12 +195,18 @@ Future<String?> showImageSourceSheet(BuildContext context) {
   );
 }
 
-/// 弹出图片来源选择，选择后再执行 [onPicked]
+/// 弹出图片来源选择，选择后再执行 [onPicked]。
+/// 电脑模式下选「手机联动」：直接弹出手机联动弹层，并把收到的图片回调给调用方。
 Future<void> pickImageWithSheet(
   BuildContext context, {
   required Future<void> Function(String source) onPicked,
 }) async {
   final source = await showImageSourceSheet(context);
   if (source == null) return;
+  if (source == 'phone') {
+    final app = AppScope.of(context);
+    await app.openPhoneSync();
+    return;
+  }
   await onPicked(source);
 }

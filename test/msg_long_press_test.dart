@@ -146,8 +146,10 @@ void main() {
     expect(find.text('朗读'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('msg-action-share')));
     await _settle(tester);
-    // 点击分享先打开「分享到」面板，提供文字分享 / 生成图片 / 复制文字
+    // 点击分享打开「分享」面板（无副标题），提供文字分享 / 生成图片 / 复制文字
     expect(find.byKey(const ValueKey('msg-share-sheet')), findsOneWidget);
+    expect(find.text('分享'), findsOneWidget);
+    expect(find.text('支持直接分享文字，或生成卡片图片后保存、分享'), findsNothing);
     expect(find.byKey(const ValueKey('share-opt-text')), findsOneWidget);
     expect(find.byKey(const ValueKey('share-opt-image')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('share-opt-copy')));

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'safe_log.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -207,14 +208,14 @@ const String _stopMediaScript = r'''
     var list = document.querySelectorAll('audio,video');
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
-      try { el.pause(); } catch (e) {}
-      try { el.currentTime = 0; } catch (e) {}
-      try { el.removeAttribute('src'); } catch (e) {}
-      try { el.load(); } catch (e) {}
+      try { el.pause(); } catch (e) { logIgnored(e); }
+      try { el.currentTime = 0; } catch (e) { logIgnored(e); }
+      try { el.removeAttribute('src'); } catch (e) { logIgnored(e); }
+      try { el.load(); } catch (e) { logIgnored(e); }
     }
-    try { if (window.sound && window.sound.stop) window.sound.stop(); } catch (e) {}
-    try { if (window.__shixueAudio && window.__shixueAudio.stop) window.__shixueAudio.stop(); } catch (e) {}
-  } catch (e) {}
+    try { if (window.sound && window.sound.stop) window.sound.stop(); } catch (e) { logIgnored(e); }
+    try { if (window.__shixueAudio && window.__shixueAudio.stop) window.__shixueAudio.stop(); } catch (e) { logIgnored(e); }
+  } catch (e) { logIgnored(e); }
   return 1;
 })();
 ''';
@@ -225,13 +226,13 @@ Future<void> disposeMoyuView() async {
   if (c == null) return;
   try {
     await c.runJavaScript(_stopMediaScript);
-  } catch (_) {}
+  } catch (e) { logIgnored(e); }
   try {
     // 换成空白页：浏览器导航会结束旧文档，WebAudio / 定时器随之失效
     await c.loadHtmlString(
       '<html><body style="background:#0C1A2A"></body></html>',
     );
-  } catch (_) {}
+  } catch (e) { logIgnored(e); }
 }
 
 /// 预热小程序：在线站点无需本地准备，真正的热身由隐藏 WebView 视图完成。

@@ -402,8 +402,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 已选文档时加号隐藏，展示附件条：解析中… + 文件名
-    expect(find.byKey(const ValueKey('ask-add-btn')), findsNothing);
+    // 已选文档时加号仍常驻，展示附件条：解析中… + 文件名
+    expect(find.byKey(const ValueKey('ask-add-btn')), findsOneWidget);
     expect(find.byKey(const ValueKey('ask-pending-doc')), findsOneWidget);
     expect(find.text('化学笔记.pdf'), findsOneWidget);
     expect(

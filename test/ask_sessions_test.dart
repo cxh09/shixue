@@ -173,7 +173,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     final drawer = find.byKey(const ValueKey('drawer-panel'));
     expect(
-      find.descendant(of: drawer, matching: find.text('会话')),
+      find.descendant(
+        of: drawer,
+        matching: find.byKey(const ValueKey('drawer-section-pinned')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: drawer,
+        matching: find.byKey(const ValueKey('drawer-section-recent')),
+      ),
       findsOneWidget,
     );
     expect(find.byKey(ValueKey('ask-session-$firstId')), findsOneWidget);

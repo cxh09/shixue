@@ -1,5 +1,6 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
+import 'safe_log.dart';
 import 'dart:html' as html;
 
 import 'package:flutter/widgets.dart';
@@ -99,7 +100,7 @@ class _IframeHtmlState extends State<_IframeHtml> {
     if (!mounted) return;
     try {
       _observer?.disconnect();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     try {
       final obs = html.IntersectionObserver((
         List entries,
@@ -126,12 +127,12 @@ class _IframeHtmlState extends State<_IframeHtml> {
     if (f == null) return;
     try {
       f.style.display = value ? 'none' : 'block';
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     if (!value) {
       // 恢复显示后请求 iframe 重新测量高度（隐藏期间可能测不到内容高度）
       try {
         f.contentWindow?.postMessage('shixue-card-measure', '*');
-      } catch (_) {}
+      } catch (e) { logIgnored(e); }
     }
   }
 
@@ -139,11 +140,11 @@ class _IframeHtmlState extends State<_IframeHtml> {
   void dispose() {
     try {
       _msgSub?.cancel();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     _msgSub = null;
     try {
       _observer?.disconnect();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     _observer = null;
     _frame = null;
     super.dispose();
@@ -263,7 +264,7 @@ Future<void> disposeMoyuView() async {
   if (f == null) return;
   try {
     f.src = 'about:blank';
-  } catch (_) {}
+  } catch (e) { logIgnored(e); }
 }
 
 /// 在线站点无需本地预热准备。

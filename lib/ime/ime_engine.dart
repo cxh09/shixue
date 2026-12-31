@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../safe_log.dart';
 import 'dart:convert';
 import 'dart:io' show gzip;
 import 'dart:isolate';
@@ -1068,10 +1069,10 @@ class ImeEngine {
     _pending.clear();
     try {
       rp?.close();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     try {
       iso?.kill(priority: Isolate.immediate);
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
   }
 
   Future<List<String>> query(String pinyin) async {

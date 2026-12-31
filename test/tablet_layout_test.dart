@@ -65,16 +65,40 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('手机横屏不误入平板宽屏布局', (WidgetTester tester) async {
+  testWidgets('只要横屏就启用平板端 UI（不看设备类型）', (WidgetTester tester) async {
     final app = await bootTablet(tester, logical: const Size(844, 390));
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsNothing);
+    expect(tester.takeException(), isNull);
+    app.dispose();
+  });
+
+  testWidgets('只要竖屏就启用手机端 UI（不看设备类型）', (WidgetTester tester) async {
+    final app = await bootTablet(tester, logical: const Size(800, 1280));
     expect(find.byKey(const ValueKey('root-bottom-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('root-nav-rail')), findsNothing);
     expect(tester.takeException(), isNull);
     app.dispose();
   });
 
-  testWidgets('平板竖屏：保留底部 Tab 但内容宽度受约束', (WidgetTester tester) async {
+  testWidgets('运行中旋转屏幕：横竖屏切换实时切换平板/手机端 UI',
+      (WidgetTester tester) async {
     final app = await bootTablet(tester, logical: const Size(800, 1280));
+    // 竖屏：手机端底栏
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsNothing);
+
+    // 转为横屏：立即切换为平板端左侧导航
+    tester.view.physicalSize = const Size(1280 * 2, 800 * 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsNothing);
+
+    // 再转回竖屏：恢复手机端底栏
+    tester.view.physicalSize = const Size(800 * 2, 1280 * 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.byKey(const ValueKey('root-bottom-bar')), findsOneWidget);
     expect(find.byKey(const ValueKey('root-nav-rail')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -118,11 +142,17 @@ void main() {
     app.switchTab('ask');
     await settle(tester);
 
-    // 内容列宽与「个人资料」设置页一致（720），左右留白对称
-    final frame = tester.widget<MaxWidthFrame>(find
-        .ancestor(of: find.text('推荐提问'), matching: find.byType(MaxWidthFrame))
-        .first);
-    expect(frame.maxWidth, kSheetMaxWidth);
+    // 内容列宽与「个人资料」设置页一致（720），左右留白对称；
+    // 横屏下消息列表铺满整屏，留白做成 ListView 的 padding（留白区也能拖动滚动）
+    final listFinder = find.byType(ListView).first;
+    final listPad = tester.widget<ListView>(listFinder).padding as EdgeInsets;
+    expect(listPad.left, listPad.right, reason: '左右留白应对称');
+    final listW = tester.getSize(listFinder).width;
+    expect(
+      listW - (listPad.left - 16) - (listPad.right - 16),
+      closeTo(kSheetMaxWidth, 1.0),
+      reason: '内容列宽应为 720',
+    );
 
     // 首屏四条推荐问题为两列布局：前两条在同一行
     final p1 = tester.getTopLeft(find.text('用导数判断单调性的步骤是什么？'));
@@ -136,12 +166,20 @@ void main() {
     app.ask.messages.add(ChatMsg(role: 'ai', text: '这是函数图像。', plot: 'quad'));
     app.touch();
     await settle(tester);
+    // 大卡片输入框占高更多、消息区变矮：先滚回顶部检查用户气泡，再滚到底检查函数图
+    final list = find.byType(ListView).first;
+    await tester.drag(list, const Offset(0, 600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     final bubble = find.byType(UserBubble);
     expect(bubble, findsOneWidget);
     final bubbleBox = find
         .descendant(of: bubble, matching: find.byType(ConstrainedBox))
         .first;
     expect(tester.getSize(bubbleBox).width, lessThanOrEqualTo(620.5));
+    await tester.drag(list, const Offset(0, -600));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     final plot = find.byType(PlotCard);
     expect(plot, findsOneWidget);
     final plotBox = find
@@ -165,11 +203,10 @@ void main() {
     expect(q1.dx, lessThan(q2.dx));
     expect(tester.takeException(), isNull);
 
-    // 分段控件固定宽 168 并在内容区居中；每日页顶部不再显示「拾学 AI」入口
+    // 每日页顶部为「每日」标题，不再有推荐/记忆分段；顶部不再显示「拾学 AI」入口
     final daily = find.byType(DailyTab);
-    final sw = find.byKey(const ValueKey('daily-sub-switch'));
-    expect(tester.getSize(sw).width, 168);
-    expect(tester.getCenter(sw).dx, closeTo(tester.getCenter(daily).dx, 0.5));
+    expect(find.byKey(const ValueKey('daily-sub-switch')), findsNothing);
+    expect(find.descendant(of: daily, matching: find.text('每日')), findsOneWidget);
     expect(find.descendant(of: daily, matching: find.text('拾学 AI')), findsNothing);
 
     // 刷新入口位于「今日推荐」标题行内（随列表滚动），不悬浮在题卡操作之上
@@ -177,13 +214,12 @@ void main() {
     expect(refresh, findsOneWidget);
     expect(tester.getTopLeft(refresh).dy, lessThan(q1.dy));
 
-    // 直接点击切换，不再弹出选择面板
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '薄弱点' && w.style?.fontSize == 14));
+    // 「记忆」入口已移到「我的」页
+    app.switchTab('mine');
     await settle(tester);
-    expect(find.byType(ButtonStrip), findsNothing);
-    expect(app.dailySub, 'weak');
-    expect(tester.getSize(sw).width, 168);
+    await tester.tap(find.byKey(const ValueKey('memory-entry-row')));
+    await settle(tester);
+    expect(app.sheet, 'memory');
     expect(tester.takeException(), isNull);
 
     app.dispose();
@@ -316,7 +352,7 @@ void main() {
         .first;
     expect(tester.getSize(profileCard).width, closeTo(kSheetMaxWidth - 32, 1.0));
     final profile = tester.getTopLeft(find.text('高三学习者'));
-    final appearance = tester.getTopLeft(find.text('外观模式'));
+    final appearance = tester.getTopLeft(find.text('外观选项'));
     final about = tester.getTopLeft(find.text('关于软件'));
     expect(appearance.dy, greaterThan(profile.dy));
     expect(about.dy, greaterThan(appearance.dy));
@@ -329,7 +365,7 @@ void main() {
     expect(tester.getSize(input).width, lessThanOrEqualTo(720.5));
     expect(tester.takeException(), isNull);
 
-    for (final name in ['accent', 'profile', 'products', 'data']) {
+    for (final name in ['appearance', 'profile', 'products', 'data']) {
       app.closeSheet();
       await settle(tester);
       app.openSheet(name);

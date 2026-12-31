@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'safe_log.dart';
+import 'app_nav.dart';
 import 'transitions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +11,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'html_probe.dart';
 import 'ime/ime_host.dart';
-import 'responsive.dart';
 import 'shell.dart';
 import 'store.dart';
 import 'state.dart';
@@ -27,8 +28,7 @@ Future<void> main() async {
     // 本地字体先就位：避免 CanvasKit 运行时去 fonts.gstatic.com 拉取大量字体分片
     await loadWebFonts();
   }
-  // 方向策略在首帧拿到真实窗口尺寸后由 _OrientationGate 设置
-  // （启动早期 platformDispatcher.views 的尺寸可能尚未就绪）。
+  // 方向不锁定：系统随传感器自由旋转，UI 布局按当前横竖屏自动切换
   final app = AppState();
   // Web 端同步预读已保存的数据：首帧就套用浅色/深色偏好，避免浅色用户启动时先闪一下深色
   if (kIsWeb) {
@@ -37,7 +37,7 @@ Future<void> main() async {
       if (raw != null && raw.isNotEmpty) {
         app.preloadFromJson(jsonDecode(raw));
       }
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
   }
   app.init();
   runApp(ShixueApp(app));
@@ -57,11 +57,16 @@ class ShixueApp extends StatefulWidget {
 /// 页面数据由 AppScope（InheritedNotifier）按需局部刷新。
 class _ShixueAppState extends State<ShixueApp> {
   late bool _dark;
+  late String _fontFamily;
+  late double _scale;
 
   @override
   void initState() {
     super.initState();
     _dark = widget.app.isDark;
+    _fontFamily = fontFamilyFor(useBuiltin: widget.app.settings.useBuiltinFont);
+    _scale = normalizeFontScale(widget.app.settings.fontScale);
+    setAppFontFamily(_fontFamily);
     widget.app.addListener(_onApp);
   }
 
@@ -71,6 +76,11 @@ class _ShixueAppState extends State<ShixueApp> {
     if (!identical(oldWidget.app, widget.app)) {
       oldWidget.app.removeListener(_onApp);
       _dark = widget.app.isDark;
+      _fontFamily = fontFamilyFor(
+        useBuiltin: widget.app.settings.useBuiltinFont,
+      );
+      _scale = normalizeFontScale(widget.app.settings.fontScale);
+      setAppFontFamily(_fontFamily);
       widget.app.addListener(_onApp);
     }
   }
@@ -83,13 +93,22 @@ class _ShixueAppState extends State<ShixueApp> {
 
   void _onApp() {
     final d = widget.app.isDark;
-    if (d != _dark && mounted) setState(() => _dark = d);
+    final f = fontFamilyFor(useBuiltin: widget.app.settings.useBuiltinFont);
+    final s = normalizeFontScale(widget.app.settings.fontScale);
+    if ((d != _dark || f != _fontFamily || s != _scale) && mounted) {
+      setState(() {
+        _dark = d;
+        _fontFamily = f;
+        _scale = s;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final app = widget.app;
     final dark = _dark;
+    setAppFontFamily(_fontFamily);
     C.setDark(dark);
     final accent = app.accent;
     final bg = C.bg;
@@ -97,12 +116,13 @@ class _ShixueAppState extends State<ShixueApp> {
     SystemChrome.setSystemUIOverlayStyle(appSystemUiStyle(dark: dark, bg: bg));
     return MaterialApp(
       title: '拾学 AI',
+      navigatorKey: rootNavKey,
       debugShowCheckedModeBanner: false,
       // 除底部弹层外，所有滚动区域统一使用 iOS 回弹效果
       scrollBehavior: const AppScrollBehavior(),
       theme: applyTDesignTheme(
         ThemeData(
-          fontFamily: kFont,
+          fontFamily: _fontFamily,
           brightness: dark ? Brightness.dark : Brightness.light,
           scaffoldBackgroundColor: bg,
           canvasColor: C.card,
@@ -150,10 +170,10 @@ class _ShixueAppState extends State<ShixueApp> {
       // 让 height 仅影响行间距、不再推挤字形——一处配置覆盖全应用所有文字。
       builder: (context, child) {
         final mq = MediaQuery.of(context);
-        // 全局 UI 字号放大 20%：只放大文字本身，不放大容器尺寸、内边距与间距。
-        // 系统字体缩放比例仍生效（在系统缩放基础上再乘 1.2）。
+        // 全局 UI 字号按「外观选项 → 字体大小」倍率缩放（默认标准 1.1）：
+        // 只放大文字本身，不放大容器尺寸、内边距与间距。系统字体缩放比例仍生效。
         final scaledMq = mq.copyWith(
-          textScaler: TextScaler.linear(mq.textScaler.scale(1) * 1.1),
+          textScaler: TextScaler.linear(mq.textScaler.scale(1) * _scale),
         );
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: appSystemUiStyle(dark: dark, bg: bg),
@@ -173,47 +193,10 @@ class _ShixueAppState extends State<ShixueApp> {
       },
       home: AppScope(
         app: app,
-        child: _OrientationGate(
-          child: _WebFrame(child: Shell(key: ValueKey(dark))),
-        ),
+        child: _WebFrame(child: Shell(key: ValueKey('$dark-$_fontFamily'))),
       ),
     );
   }
-}
-
-/// 首帧拿到真实 MediaQuery 尺寸后再锁定方向：
-/// 手机维持竖屏；平板锁定横屏（左右横屏均可），以启用宽屏布局。
-class _OrientationGate extends StatefulWidget {
-  final Widget child;
-  const _OrientationGate({Key? key, required this.child}) : super(key: key);
-
-  @override
-  State<_OrientationGate> createState() => _OrientationGateState();
-}
-
-class _OrientationGateState extends State<_OrientationGate> {
-  bool? _tablet;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (kIsWeb) return;
-    final size = MediaQuery.sizeOf(context);
-    final tablet = size.shortestSide >= kTabletMinShortestSide;
-    if (tablet == _tablet) return;
-    _tablet = tablet;
-    SystemChrome.setPreferredOrientations(
-      tablet
-          ? const [
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]
-          : const [DeviceOrientation.portraitUp],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// Web 端在宽屏浏览器中把界面收敛为居中的手机画幅，避免平板/桌面被横向拉散

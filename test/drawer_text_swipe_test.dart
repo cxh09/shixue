@@ -156,11 +156,13 @@ void main() {
 
   testWidgets('底部选择面板打开时横滑不拉出侧边栏，关闭面板后恢复', (WidgetTester tester) async {
     final app = await boot(tester);
-    app.switchTab('mine');
+    app.goCorrect('single');
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 500));
 
-    await tester.tap(find.text('外观模式'));
+    // 点当前批改模式打开底部选择面板
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(ButtonStrip), findsOneWidget);
@@ -170,11 +172,14 @@ void main() {
     expect(app.drawerOpen, isFalse);
     expect(find.byKey(const ValueKey('drawer-panel')), findsNothing);
 
-    // 收起面板后恢复可拉出
+    // 收起面板后回到根 Tab 恢复可拉出
     await tester.tap(find.byKey(const ValueKey('choice-sheet-close')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(ButtonStrip), findsNothing);
+    app.switchTab('mine');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     await swipe(tester, const Offset(60, 320), 200);
     expect(app.drawerOpen, isTrue);
     expect(find.byKey(const ValueKey('drawer-panel')), findsOneWidget);

@@ -25,6 +25,9 @@ class AppStore {
   /// 仅测试注入：替代真实的相机 / 相册选择
   static Future<String?> Function(String source)? debugPickImage;
 
+  /// 仅测试注入：替代真实的多图相册选择
+  static Future<List<String>> Function()? debugPickMultiImages;
+
   /// 仅测试注入：替代真实的文档选择（返回文件名与原始字节）
   static Future<PickedDoc?> Function()? debugPickDocument;
 
@@ -35,6 +38,11 @@ class AppStore {
   /// source: 'camera' | 'gallery'；返回 JPEG data URL，取消时返回 null
   static Future<String?> pickImage(String source) =>
       debugPickImage != null ? debugPickImage!(source) : impl.pickImage(source);
+
+  /// 相册一次多选图片（返回 JPEG data URL 列表）；取消返回空列表
+  static Future<List<String>> pickMultiImages() => debugPickMultiImages != null
+      ? debugPickMultiImages!()
+      : impl.pickMultiImages();
 
   /// 仅测试注入：非空时替代平台实现，便于在单测里验证备份内容与导入流程
   static Future<String?> Function(String name, String content)? debugExportFile;

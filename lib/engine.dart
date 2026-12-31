@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'safe_log.dart';
 import 'models.dart';
 
 /* ============================================================
@@ -59,23 +60,6 @@ const String kWarmWelcome =
     '我是拾学 AI。\n遇到不理解的知识点或错题思路，可直接提问，支持文字、图片与文档（PDF / Word / PPT 等）；也可从下方推荐问题开始。';
 
 const String kIntroText = '上传题目与作答，AI 将给出评分、错因分析、相似题与讲解；也可在下方输入框直接输入题目。';
-
-const String kContractText = '''[输入 inputs]
-question   题目文本
-answer     作答文本
-rubric     评分细则（可空）
-
-[输出 outputs.result]  JSON 字符串
-{
-  "score": 6,
-  "fullScore": 12,
-  "isEstimate": false,
-  "comment": "总评",
-  "knowledge": ["知识点"],
-  "errors": [{"title": "", "detail": ""}],
-  "similar": [{"stem": "", "kp": "", "level": ""}],
-  "tips": ["建议"]
-}''';
 
 final SingleForm kSampleSingle = SingleForm(
   question: '已知函数 f(x) = x³ − 3x² + 1，求 f(x) 的单调区间。',
@@ -654,6 +638,10 @@ class MockReply {
   final String askQuestion;
   final List<String> askOptions;
   final List<AskItem> askItems;
+
+  /// show_report 批改报告卡（整卷模式下的多题合并结果；单题 ShowReport 由回调实时展示）
+  final ReportToolArgs? report;
+  final UploadRequest? uploadRequest;
   MockReply(
     this.text,
     this.plot, {
@@ -663,6 +651,8 @@ class MockReply {
     this.askQuestion = '',
     this.askOptions = const <String>[],
     this.askItems = const <AskItem>[],
+    this.report,
+    this.uploadRequest,
   });
 }
 
@@ -717,12 +707,12 @@ dynamic parseJsonLoose(dynamic raw) {
   for (final t in attempts) {
     try {
       return jsonDecode(t);
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     try {
       return jsonDecode(
         t.replaceAllMapped(RegExp(r',\s*([}\]])'), (m) => m.group(1)!),
       );
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
   }
   throw const FormatException('模型返回的不是合法 JSON');
 }
@@ -738,17 +728,25 @@ SingleReport normalizeReport(dynamic o) {
   final invalid = invalidInputMessage(o);
   if (invalid != null) throw InvalidInputException(invalid);
   final m = Map<String, dynamic>.from(o);
+  final verdict = normalizeVerdict(
+    '${m['verdict'] ?? m['grade'] ?? m['judge'] ?? m['result'] ?? ''}'.trim(),
+  );
   final scoreRaw = m['score'];
   final fullRaw = m['fullScore'] ?? m['full_score'] ?? 10;
-  final score = _num(scoreRaw, double.nan);
-  final fullScore = _num(fullRaw, double.nan);
+  var score = _num(scoreRaw, double.nan);
+  var fullScore = _num(fullRaw, double.nan);
+  // 无评分细则：模型只给三档判定（score/fullScore 可省略），内部归一到 1 / 0.5 / 0
+  if (verdict.isNotEmpty && (score.isNaN || fullScore.isNaN || fullScore <= 0)) {
+    fullScore = 1;
+    score = verdictRatio(verdict);
+  }
   if (score.isNaN || fullScore.isNaN || fullScore <= 0) {
     throw const FormatException('score/fullScore 无效');
   }
   final estRaw = m.containsKey('isEstimate')
       ? m['isEstimate']
       : (m.containsKey('estimate') ? m['estimate'] : m['is_estimate']);
-  final isEstimate = estRaw == true || estRaw == 'true';
+  final isEstimate = verdict.isNotEmpty || estRaw == true || estRaw == 'true';
   final errors = <ReportError>[];
   if (m['errors'] is List) {
     for (final e in (m['errors'] as List)) {
@@ -802,6 +800,7 @@ SingleReport normalizeReport(dynamic o) {
     score: score,
     fullScore: fullScore,
     isEstimate: isEstimate,
+    verdict: verdict,
     comment: (m['comment'] ?? '').toString(),
     knowledge: knowledge,
     weakPoints: weakPoints,

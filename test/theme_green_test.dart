@@ -24,18 +24,22 @@ void main() {
     C.setDark(true);
   });
 
-  testWidgets('外观模式面板只保留深浅切换，不再显示强调色选择', (WidgetTester tester) async {
+  testWidgets('外观选项页包含显示模式、字体大小与内置字体，不再显示强调色选择',
+      (WidgetTester tester) async {
     final app = AppState();
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
 
-    app.openSheet('accent');
+    app.openSheet('appearance');
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(SheetPage), findsOneWidget);
-    expect(find.text('外观模式'), findsOneWidget);
+    expect(find.text('外观选项'), findsOneWidget);
+    expect(find.text('显示模式'), findsOneWidget);
+    expect(find.text('字体大小'), findsOneWidget);
+    expect(find.text('软件内置字体'), findsOneWidget);
     expect(find.text('深色'), findsOneWidget);
     expect(find.text('浅色'), findsOneWidget);
     // 强调色选择区块与其选项均已移除

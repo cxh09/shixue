@@ -32,7 +32,7 @@ void main() {
     final material = tester.widget<MaterialApp>(find.byType(MaterialApp));
     expect(material.scrollBehavior, isA<AppScrollBehavior>());
     final behavior = material.scrollBehavior!;
-    final ctx = tester.element(find.byType(MineTab));
+    final ctx = tester.element(find.byType(MineTab, skipOffstage: false));
     expect(behavior.getScrollPhysics(ctx), isA<BouncingScrollPhysics>());
     // 不再叠加 Android 的拉伸/荧光边缘提示
     final child = const SizedBox.shrink();
@@ -80,22 +80,25 @@ void main() {
 
   testWidgets('底部弹层内部保持夹紧滚动，不启用回弹', (WidgetTester tester) async {
     final app = await _boot(tester);
-    await tester.tap(find.text('我的').last);
-    await tester.pump(const Duration(milliseconds: 300));
+    app.goCorrect('single');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 420));
 
-    await tester.tap(find.byKey(const ValueKey('ime-source-row')));
+    // 点当前模式打开底部选择面板
+    await tester.tap(find.byWidgetPredicate(
+        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16));
     await tester.pumpAndSettle();
-    final sheetCtx = tester.element(find.text('选择系统键盘或内置输入法'));
+    final sheetCtx =
+        tester.element(find.byKey(const ValueKey('choice-sheet-confirm')));
     final sheetPhysics =
         ScrollConfiguration.of(sheetCtx).getScrollPhysics(sheetCtx);
     expect(_hasPhysics<ClampingScrollPhysics>(sheetPhysics), isTrue);
     expect(_hasPhysics<BouncingScrollPhysics>(sheetPhysics), isFalse);
     // 弹层外仍是回弹
-    final pageCtx = tester.element(find.byType(MineTab));
+    final pageCtx = tester.element(find.byType(Navigator).first);
     expect(ScrollConfiguration.of(pageCtx).getScrollPhysics(pageCtx),
         isA<BouncingScrollPhysics>());
 
-    // 关闭弹层后再打开内置输入法
     await tester.tap(find.byKey(const ValueKey('choice-sheet-close')));
     await tester.pumpAndSettle();
     app.dispose();

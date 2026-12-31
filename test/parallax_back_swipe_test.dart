@@ -288,12 +288,12 @@ void main() {
 
       app.switchTab('ask');
       await advance(tester);
-      app.openSheet('more');
+      app.openAppearance();
       await advance(tester);
       app.openSettings();
       await advance(tester);
       expect(app.sheet, 'settings');
-      expect(app.sheetBack, ['more']);
+      expect(app.sheetBack, ['appearance']);
       expect(find.byType(SheetPage), findsOneWidget);
 
       // 从屏幕左边缘右滑越过半屏后松手返回
@@ -304,7 +304,7 @@ void main() {
       );
       await advance(tester, 15);
 
-      expect(app.sheet, 'more');
+      expect(app.sheet, 'appearance');
       expect(app.sheetBack, isEmpty);
       expect(find.byType(SheetPage), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -485,6 +485,102 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 220));
       expect(find.byKey(const ValueKey('viewer')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('edgeShadowOpacity：左缘阴影随滑出进度从浅到深', () {
+      double o(double f) =>
+          ParallaxBackPageTransitionsBuilder.edgeShadowOpacity(f);
+      expect(o(0), closeTo(0.04, 1e-6));
+      expect(o(1), closeTo(0.22, 1e-6));
+      expect(o(0.2), lessThan(o(0.5)));
+      expect(o(0.5), lessThan(o(0.8)));
+    });
+
+    testWidgets('边缘侧滑：左缘阴影随拖动进度从浅到深', (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      double? shadowAlpha() {
+        final finder = find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).gradient is LinearGradient &&
+              ((w.decoration as BoxDecoration).gradient! as LinearGradient)
+                      .colors
+                      .first
+                      .a >
+                  0.005,
+        );
+        if (finder.evaluate().isEmpty) return null;
+        final box = tester.widget<DecoratedBox>(finder.first);
+        return ((box.decoration as BoxDecoration)
+                    .gradient! as LinearGradient)
+                .colors
+                .first
+                .a;
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Navigator(
+            pages: const [
+              ParallaxBackPage<void>(
+                key: ValueKey('p0'),
+                child: ColoredBox(key: ValueKey('box0'), color: Colors.white),
+              ),
+              ParallaxBackPage<void>(
+                key: ValueKey('p1'),
+                child: ColoredBox(key: ValueKey('box1'), color: Colors.blue),
+              ),
+            ],
+            onPopPage: (route, result) {
+              if (!route.didPop(result)) return false;
+              return true;
+            },
+          ),
+        ),
+      );
+      await advance(tester);
+
+      final g = await tester.startGesture(const Offset(8, 400));
+      await g.moveBy(
+        const Offset(60, 0),
+        timeStamp: const Duration(milliseconds: 60),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      // 触发转场后再小幅拖动（浅）
+      await g.moveBy(
+        const Offset(20, 0),
+        timeStamp: const Duration(milliseconds: 100),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final light = shadowAlpha();
+      expect(light, isNotNull, reason: '拖动中左缘阴影应出现');
+
+      // 继续加大拖动力度（滑得更远）
+      await g.moveBy(
+        const Offset(180, 0),
+        timeStamp: const Duration(milliseconds: 200),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final deep = shadowAlpha();
+      expect(deep, isNotNull);
+      expect(deep!, greaterThan(light!),
+          reason: '滑动力度越大，阴影必须更深（从浅到深）');
+
+      // 拖回起点，阴影随进度回到最浅并消失
+      await g.moveBy(
+        const Offset(-260, 0),
+        timeStamp: const Duration(milliseconds: 300),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      final reset = shadowAlpha();
+      expect(reset, isNull, reason: '回到在位状态时阴影应隐藏');
+      await g.up(timeStamp: const Duration(milliseconds: 340));
+      await advance(tester);
       expect(tester.takeException(), isNull);
     });
   });

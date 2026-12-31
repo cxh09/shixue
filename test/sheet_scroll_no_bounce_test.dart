@@ -126,7 +126,8 @@ void main() {
     await tester.ensureVisible(bubble);
     await tester.pumpAndSettle();
     final topLeft = tester.getTopLeft(bubble);
-    await tester.longPressAt(topLeft + const Offset(30, 30));
+    // 顶栏为悬浮毛玻璃，消息可滚到其下方；长按点避开顶栏按钮区
+    await tester.longPressAt(topLeft + const Offset(30, 100));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('msg-action-select')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('msg-action-select')));

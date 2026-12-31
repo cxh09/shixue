@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'safe_log.dart';
 /// `render_html` 工具参数：AI 通过 function call 输出标题与 HTML 源码。
 class HtmlToolArgs {
   final String title;
@@ -24,7 +25,7 @@ class HtmlToolArgs {
           (j['html'] ?? '').toString(),
         );
       }
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     return HtmlToolArgs(
       _partialString(src, 'title') ?? '',
       _partialString(src, 'html') ?? '',
@@ -85,7 +86,7 @@ class CardToolArgs {
           url: _field(j, 'url', 'link'),
         );
       }
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     return CardToolArgs(
       readJsonStringField(src, 'title') ?? '',
       readJsonStringField(src, 'html') ?? '',

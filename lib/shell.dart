@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -45,6 +46,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   AppState? _app;
   String _routeSig = '';
+  int _devModePromptSeq = 0;
 
   @override
   void initState() {
@@ -61,6 +63,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       _app?.removeListener(_onApp);
       _app = app;
       app.addListener(_onApp);
+      _devModePromptSeq = app.devModePromptSeq;
     }
     _syncDrawer(app);
     _routeSig = _routeSigOf(app);
@@ -81,11 +84,31 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     final app = _app;
     if (app == null) return;
     _syncDrawer(app);
+    _syncDevModePrompt(app);
     final sig = _routeSigOf(app);
     if (sig != _routeSig) {
       _routeSig = sig;
       setState(() {});
     }
+  }
+
+  /// AI 调用 DeveloperMode 工具后弹出「开发者选项」确认框，开关由用户本人选择。
+  void _syncDevModePrompt(AppState app) {
+    if (app.devModePromptSeq == _devModePromptSeq) return;
+    _devModePromptSeq = app.devModePromptSeq;
+    final ctx = context;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showChoiceSheet(
+        ctx,
+        title: '开发者选项',
+        subtitle: '开启后可查看请求日志并调试 AI 回复',
+        options: const [MapEntry('关闭', 'off'), MapEntry('开启', 'on')],
+        value: app.devMode ? 'on' : 'off',
+      ).then((v) {
+        if (v != null) app.toggleDevMode(value: v == 'on');
+      });
+    });
   }
 
   void _syncDrawer(AppState app) {
@@ -277,7 +300,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       }
     }
 
-    // 设置类页面：每个都有自己的路由页（含返回栈，如 对话选项 → 模型接入）
+    // 设置类页面：每个都有自己的路由页（含多级返回栈）
     final chain = <String>[
       ...app.sheetBack,
       if (app.sheet.isNotEmpty) app.sheet,
@@ -582,51 +605,81 @@ class _RootTabsState extends State<RootTabs>
         ),
       );
     }
+    final bottomPad = MediaQuery.of(context).padding.bottom;
+    // 底栏总高必须与 _TabBar 的 height 一致（基础高 + 底部间距 + 安全区）
+    final barFullH = 64.0 + _TabBar.kBottomGap + bottomPad;
+    final isAsk = widget.tab == 'ask';
     return Material(
       color: C.bg,
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Expanded(child: content),
-            // 输入时收起底部 Tab 栏，键盘收回后恢复（全程严格单调，不越过边界再回弹）：
-            // - 系统键盘：底栏可见高度 = max(0, 底栏高 - 键盘高)，topCenter 锚定底栏原位顶边。
-            //   键盘先把底栏原位盖掉（输入框保持不动），键盘顶到达底栏上沿后输入框 1:1 贴键盘顶上升；
-            //   输入框离屏底距离恒为 max(H_bar, k)，纯状态驱动、无独立计时器滞后。
-            // - 内置 IME / 加号面板：底栏剩余比例 1 - easeOutCubic(v) 与展开高度比例
-            //   f(v)（AnimatedSize 与 ImeHost 同为 200ms easeOutCubic）严格互补，线性交接。
-            AnimatedBuilder(
-              animation: _barCtrl,
-              builder: (context, _) {
-                final bottomPad = MediaQuery.of(context).padding.bottom;
-                final barFullH = 64.0 + bottomPad;
-                final view = View.maybeOf(context);
-                final sysK = view != null
-                    ? view.viewInsets.bottom / view.devicePixelRatio
-                    : 0.0;
-                final timerFactor = _timerFactor();
-                final sysFactor = sysK > 0
-                    ? (1.0 - sysK / barFullH).clamp(0.0, 1.0).toDouble()
-                    : 1.0;
-                final factor = math
-                    .min(timerFactor, sysFactor)
-                    .clamp(0.0, 1.0)
-                    .toDouble();
-                return ClipRect(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    heightFactor: factor,
-                    child: Opacity(
-                      opacity: factor > 0 ? 1.0 : 0.0,
-                      child: _TabBar(app, widget.tab),
-                    ),
-                  ),
-                );
-              },
+      child: Stack(
+        children: [
+          // 答疑页底部是固定输入框，内容止于底栏顶边并随底栏收起/键盘 1:1 上移；
+          // 其余滚动页铺到屏幕底边、穿透到底栏背后被毛玻璃模糊，
+          // 由 BottomBarSpace 通知各主列表追加底部留白。
+          AnimatedBuilder(
+            animation: _barCtrl,
+            child: BottomBarSpace(
+              inset: isAsk ? 0 : barFullH,
+              child: SafeArea(top: true, bottom: false, child: content),
             ),
-          ],
-        ),
+            builder: (context, child) {
+              final factor = _barFactorOf(context, barFullH);
+              return Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: isAsk ? barFullH * factor : 0,
+                child: child!,
+              );
+            },
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _bottomBar(context, app),
+          ),
+        ],
       ),
+    );
+  }
+
+  /// 悬浮底栏随输入/键盘收起：全程严格单调，不越过边界再回弹：
+  /// - 系统键盘：底栏可见高度 = max(0, 底栏高 - 键盘高)，topCenter 锚定底栏原位顶边。
+  ///   键盘先把底栏原位盖掉（输入框保持不动），键盘顶到达底栏上沿后输入框 1:1 贴键盘顶上升；
+  ///   输入框离屏底距离恒为 max(H_bar, k)，纯状态驱动、无独立计时器滞后。
+  /// - 内置 IME / 加号面板：底栏剩余比例 1 - easeOutCubic(v) 与展开高度比例
+  ///   f(v)（AnimatedSize 与 ImeHost 同为 200ms easeOutCubic）严格互补，线性交接。
+  double _barFactorOf(BuildContext context, double barFullH) {
+    final view = View.maybeOf(context);
+    final sysK = view != null
+        ? view.viewInsets.bottom / view.devicePixelRatio
+        : 0.0;
+    final timerFactor = _timerFactor();
+    final sysFactor = sysK > 0
+        ? (1.0 - sysK / barFullH).clamp(0.0, 1.0).toDouble()
+        : 1.0;
+    return math.min(timerFactor, sysFactor).clamp(0.0, 1.0).toDouble();
+  }
+
+  Widget _bottomBar(BuildContext context, AppState app) {
+    final bottomPad = MediaQuery.of(context).padding.bottom;
+    final barFullH = 64.0 + _TabBar.kBottomGap + bottomPad;
+    return AnimatedBuilder(
+      animation: _barCtrl,
+      builder: (context, _) {
+        final factor = _barFactorOf(context, barFullH);
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: factor,
+            child: Opacity(
+              opacity: factor > 0 ? 1.0 : 0.0,
+              child: _TabBar(app, widget.tab),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -657,17 +710,23 @@ class _RootTabsState extends State<RootTabs>
       interactive = false;
     }
     final active = interactive || (animating && i == _previous);
-    return Opacity(
-      opacity: opacity.clamp(0.0, 1.0).toDouble(),
-      child: Transform.scale(
-        scale: scale,
-        child: IgnorePointer(
-          ignoring: !interactive,
-          child: ExcludeSemantics(
-            excluding: !interactive,
-            child: TickerMode(
-              enabled: active,
-              child: ActiveScope(active: active, child: child),
+    // 非活跃 Tab 用 Offstage 跳过 layout / paint（Element 与 State 仍保留，
+    // 切回时滚动位置与输入状态不丢）；仅用 Opacity(0) 时子树仍会完整布局，
+    // 四个全屏 Tab 常驻布局是切页与流式输出期间掉帧的主要原因之一。
+    return Offstage(
+      offstage: !active,
+      child: Opacity(
+        opacity: opacity.clamp(0.0, 1.0).toDouble(),
+        child: Transform.scale(
+          scale: scale,
+          child: IgnorePointer(
+            ignoring: !interactive,
+            child: ExcludeSemantics(
+              excluding: !interactive,
+              child: TickerMode(
+                enabled: active,
+                child: ActiveScope(active: active, child: child),
+              ),
             ),
           ),
         ),
@@ -696,7 +755,47 @@ class _NavRail extends StatelessWidget {
           _item(LucideIcons.alarmClock, '每日', 'home', accent),
           _item(LucideIcons.layoutGrid, '应用', 'correct', accent),
           _item(LucideIcons.user, '我的', 'mine', accent),
+          if (app.pcActive) ...[
+            const Spacer(),
+            _syncItem(app, accent),
+            const SizedBox(height: 12),
+          ],
         ],
+      ),
+    );
+  }
+
+  /// 桌面端「手机联动」入口：扫码把手机上的图片/文件/文字/对话同步到电脑
+  Widget _syncItem(AppState app, Accent accent) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Semantics(
+        button: true,
+        label: '手机联动',
+        child: GestureDetector(
+          key: const ValueKey('rail-phone-sync'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => app.openPhoneSync(),
+          child: Container(
+            width: 64,
+            height: 60,
+            decoration: BoxDecoration(
+              color: accent.a(0.10),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(LucideIcons.qrCode, size: 24, color: C.strong),
+                const SizedBox(height: 4),
+                Text(
+                  '手机联动',
+                  style: ts(11, w: FontWeight.w600, color: C.strong),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -742,50 +841,228 @@ class _NavRail extends StatelessWidget {
   }
 }
 
+/// 底部标签栏（伸缩标签样式）：
+/// 悬浮白色/深色胶囊条，底部留出 [kBottomGap] 间距、无阴影；
+/// 唯一的反色椭圆通过 AnimatedPositioned 在四个 tab 之间平滑滑动，
+/// 切换 tab 时整个椭圆移动到目标位置，同时槽位宽度（选中更宽、未选中更紧凑）平滑过渡。
 class _TabBar extends StatelessWidget {
   final AppState app;
   final String active;
   const _TabBar(this.app, this.active, {Key? key}) : super(key: key);
 
+  static const _animDuration = Duration(milliseconds: 260);
+
+  /// 胶囊条与屏幕底边（小白条区域）之间留出的间距
+  static const double kBottomGap = 10;
+
+  /// 选中槽位宽度占比：其余三个槽位均分剩余（(1 - 0.36) / 3 ≈ 0.2133）。
+  /// 0.36 可保证 320 窄屏下选中胶囊（图标+文字）不溢出槽位。
+  static const double kActiveSlotShare = 0.36;
+
+  static const List<_TabItem> _tabs = [
+    _TabItem(LucideIcons.messageCircle, '答疑', 'ask'),
+    _TabItem(LucideIcons.alarmClock, '每日', 'home'),
+    _TabItem(LucideIcons.layoutGrid, '应用', 'correct'),
+    _TabItem(LucideIcons.user, '我的', 'mine'),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final accent = app.accent;
     final bottom = MediaQuery.of(context).padding.bottom;
+    final dark = C.dark;
     return Container(
       key: const ValueKey('root-bottom-bar'),
-      height: 64 + bottom,
-      padding: EdgeInsets.only(bottom: bottom),
-      decoration: BoxDecoration(
-        color: C.bg.withOpacity(0.97),
-        border: Border(top: BorderSide(color: C.line)),
-      ),
-      child: Row(
+      height: 64 + kBottomGap + bottom,
+      child: Stack(
         children: [
-          _tab(LucideIcons.messageCircle, '答疑', 'ask', accent),
-          _tab(LucideIcons.alarmClock, '每日', 'home', accent),
-          _tab(LucideIcons.layoutGrid, '应用', 'correct', accent),
-          _tab(LucideIcons.user, '我的', 'mine', accent),
+          // 包裹整个底栏的渐变毛玻璃：滚动内容穿透到底栏背后，
+          // 自底栏顶边向下逐渐模糊并融入背景色，不是硬切的一条灰带。
+          Positioned.fill(
+            child: IgnorePointer(
+              child: GlassVeil(
+                key: const ValueKey('root-bottom-glass'),
+                tint: C.dark ? C.fill : C.card,
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                opacity: 0.55,
+                blur: 22,
+                steps: 8,
+              ),
+            ),
+          ),
+          Container(
+            padding: EdgeInsets.only(bottom: bottom + kBottomGap),
+            alignment: Alignment.center,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Stack(
+                children: [
+                  // 围绕胶囊条由内向外逐层减弱，进一步包住悬浮胶囊
+                  Positioned.fill(
+                    child: GlassHalo(
+                      key: const ValueKey('root-bottom-glass-halo'),
+                      tint: C.dark ? C.fill : C.card,
+                    ),
+                  ),
+                  // 胶囊条自身带半透明磨砂：背后内容透出时被高斯模糊
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                      child: Container(
+                        height: 56,
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: dark
+                              ? const Color(0xC81D1E23)
+                              : const Color(0xD9FFFFFF),
+                          borderRadius: BorderRadius.circular(28),
+                          border: dark ? Border.all(color: C.line) : null,
+                        ),
+                        child: LayoutBuilder(
+                          builder: (context, box) {
+                            final w = box.maxWidth;
+                            final activeW = w * kActiveSlotShare;
+                            final idleW = w * (1 - kActiveSlotShare) / 3;
+                            final activeIdx = _tabs
+                                .indexWhere((t) => t.key == active)
+                                .clamp(0, 3);
+
+                            // 第 i 个槽位的起点与宽度（随 active 变化）
+                            double slotLeft(int i) {
+                              var x = 0.0;
+                              for (var j = 0; j < i; j++) {
+                                x += j == activeIdx ? activeW : idleW;
+                              }
+                              return x;
+                            }
+
+                            double slotWidth(int i) =>
+                                i == activeIdx ? activeW : idleW;
+
+                            // 选中椭圆宽度：包住图标+文字，且不超过选中槽位
+                            final pillW = (activeW - 4).clamp(0.0, 96.0);
+
+                            return Stack(
+                              key: const ValueKey('tab-bar-stack'),
+                              children: [
+                                // 唯一的反色椭圆：切换 tab 时整个椭圆从旧位置平滑滑到新位置
+                                AnimatedPositioned(
+                                  key: const ValueKey('tab-active-pill'),
+                                  duration: _animDuration,
+                                  curve: Curves.easeOutCubic,
+                                  left:
+                                      slotLeft(activeIdx) +
+                                      (slotWidth(activeIdx) - pillW) / 2,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: pillW,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: C.strong,
+                                      borderRadius: BorderRadius.circular(22),
+                                    ),
+                                  ),
+                                ),
+                                // 四个 tab 内容：槽位宽度带过渡动画，图标/文字随槽位滑到新位置
+                                for (var i = 0; i < _tabs.length; i++)
+                                  AnimatedPositioned(
+                                    key: ValueKey('tab-slot-$i'),
+                                    duration: _animDuration,
+                                    curve: Curves.easeOutCubic,
+                                    left: slotLeft(i),
+                                    top: 0,
+                                    bottom: 0,
+                                    width: slotWidth(i),
+                                    child: _tab(
+                                      _tabs[i],
+                                      active == _tabs[i].key,
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _tab(IconData icon, String label, String key, Accent accent) {
-    final on = active == key;
-    final color = on ? C.strong : C.text3;
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => app.switchTab(key),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 24, color: color),
-            const SizedBox(height: 4),
-            Text(label, style: ts(10.5, color: color)),
-          ],
+  Widget _tab(_TabItem item, bool on) {
+    // 选中椭圆用反色：浅色主题下深色椭圆白字，深色主题下浅色椭圆黑字
+    final pillInk = C.bg;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => app.switchTab(item.key),
+      child: Semantics(
+        button: true,
+        selected: on,
+        label: item.label,
+        child: Center(
+          // FittedBox 兜底：极窄屏下槽位小于内容自然宽度时整体等比缩小，不溢出
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TweenAnimationBuilder<Color?>(
+                  duration: _animDuration,
+                  curve: Curves.easeOutCubic,
+                  tween: ColorTween(end: on ? pillInk : C.text3),
+                  builder: (_, color, _) =>
+                      Icon(item.icon, size: 22, color: color ?? C.text3),
+                ),
+                // 伸缩段：选中在原地展开为图标右侧的文字；未选中收起为 0 宽，
+                // 但保留文本节点（透明、零宽）供测试与语义查找
+                AnimatedSize(
+                  duration: _animDuration,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.centerLeft,
+                  child: on
+                      ? Padding(
+                          padding: const EdgeInsets.only(left: 7),
+                          child: Text(
+                            item.label,
+                            style: ts(14, w: FontWeight.w700, color: pillInk),
+                          ),
+                        )
+                      : SizedBox(
+                          width: 0,
+                          height: 18,
+                          child: ExcludeSemantics(
+                            child: Opacity(
+                              opacity: 0,
+                              child: Text(
+                                item.label,
+                                style: ts(
+                                  14,
+                                  w: FontWeight.w700,
+                                  color: pillInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+class _TabItem {
+  final IconData icon;
+  final String label;
+  final String key;
+  const _TabItem(this.icon, this.label, this.key);
 }

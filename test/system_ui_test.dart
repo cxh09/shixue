@@ -26,7 +26,8 @@ void main() {
     expect(light.statusBarIconBrightness, Brightness.dark);
     expect(light.statusBarBrightness, Brightness.light);
     expect(light.systemStatusBarContrastEnforced, isFalse);
-    expect(light.systemNavigationBarColor, const Color(0xFFF2F2F5));
+    // 导航栏（小白条）必须透明沉浸：实色会在小白条区域产生独立色带
+    expect(light.systemNavigationBarColor, Colors.transparent);
     expect(light.systemNavigationBarIconBrightness, Brightness.dark);
     expect(light.systemNavigationBarContrastEnforced, isFalse);
 

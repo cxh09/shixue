@@ -15,8 +15,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.6.7+157
-
+version: 1.6.24+124
 environment:
   sdk: ">=3.8.0 <4.0.0"
 
@@ -43,6 +42,11 @@ dependencies:
   lucide_icons_flutter: ^4.0.5
   mobile_scanner: ^5.2.3
   url_launcher: ^6.3.1
+  # 拍照/相册选择：交给成熟三方库处理各 ROM 兼容（Photo Picker、EXIF、压缩），
+  # 替代自研 ACTION_IMAGE_CAPTURE + FileProvider 链路（部分机型「读取图片失败」）
+  image_picker: ^1.1.2
+  # 局域网分享二维码：把演示页挂在本机 HTTP 服务器，同 WiFi 扫码查看
+  qr_flutter: ^4.1.0
   tdesign_flutter: ^1.1.2
   flutter_math_fork: ^0.7.4
   math_expressions: ^3.2.1
@@ -85,6 +89,22 @@ flutter:
     - assets/ime/full_dict.bin.gz
     # 「云游二高」小程序图标（页面本体已改为在线访问，不再内置离线资源）
     - assets/moyu_emblem.png
+
+  fonts:
+    - family: HarmonyOS Sans SC
+      fonts:
+        - asset: assets/fonts/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Thin.ttf
+          weight: 100
+        - asset: assets/fonts/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Light.ttf
+          weight: 300
+        - asset: assets/fonts/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Regular.ttf
+          weight: 400
+        - asset: assets/fonts/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Medium.ttf
+          weight: 500
+        - asset: assets/fonts/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Bold.ttf
+          weight: 700
+        - asset: assets/fonts/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Black.ttf
+          weight: 900
 
   # assets:
   #   - images/a_dot_burr.jpeg

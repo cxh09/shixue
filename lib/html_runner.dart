@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'html_height_script.dart';
 import 'html_view.dart';
+import 'lan_share.dart';
 import 'models.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -75,6 +78,114 @@ String _injectIntoHead(String html, String tag) {
   }
   return '$tag\n$html';
 }
+
+/// 把完整 HTML 文档包装成与应用内全屏运行页一致的观感：
+/// 深色页面背景（#0A0A0C）+ 深色圆形按钮标题栏 + 8px 边距的 12px 圆角内容区。
+///
+/// 原 HTML 放在同源 iframe 的 srcdoc 中独立渲染（仅注入与应用内 WebView 相同的
+/// 隐藏滚动条样式），避免外壳 CSS 覆盖原页面的 body 背景/卡片布局，
+/// 从而保证扫码打开的网页与 App 内看到的排版一模一样。
+String wrapLanSharePage(String html, String title) {
+  // 幂等：已包装过的文档不重复注入
+  if (html.contains('lan-share-chrome')) return html;
+  final label = title.trim();
+  final display = label.isEmpty ? '运行 HTML' : label;
+  final escapedTitle = _escapeHtmlAttr(display);
+  final escapedDoc = _escapeHtmlAttr(
+    injectHideScrollbarCss(normalizeHtmlDocument(html)),
+  );
+  return '''<!DOCTYPE html>
+<html lang="zh-CN" id="lan-share-chrome">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>$escapedTitle</title>
+<style>
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;height:100%;background:#0A0A0C;overflow:hidden;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;}
+.shixue-bar{height:56px;display:flex;align-items:center;gap:8px;padding:0 12px;background:#0A0A0C;}
+.shixue-btn{width:40px;height:40px;flex:0 0 40px;border:0;border-radius:20px;background:#1D1E23;
+  color:#FFFFFF;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
+.shixue-btn:active{background:#2C2E36;}
+.shixue-btn.active{color:#FBBF24;}
+.shixue-btn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;}
+.shixue-title{flex:1;min-width:0;color:#FFFFFF;font-size:15px;font-weight:600;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.shixue-frame-wrap{height:calc(100% - 56px);padding:0 8px 8px;}
+#shixue-frame{display:block;width:100%;height:100%;border:0;border-radius:12px;background:#FFFFFF;}
+#shixue-src{display:none;position:fixed;left:0;right:0;top:56px;bottom:0;margin:0;padding:14px;
+  background:#1D1E23;color:#E6E8EE;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;
+  overflow:auto;white-space:pre-wrap;word-break:break-all;}
+.shixue-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 16px;
+  border-radius:18px;background:#2C2E36;color:#FFFFFF;font-size:13px;opacity:0;pointer-events:none;
+  transition:opacity .2s;}
+.shixue-toast.show{opacity:1;}
+</style>
+</head>
+<body data-app-title="$escapedTitle">
+<div class="shixue-bar">
+  <button class="shixue-btn" title="关闭" onclick="if(history.length>1){history.back();}else{window.close();}"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  <div class="shixue-title">$escapedTitle</div>
+  <button class="shixue-btn" title="查看源代码" onclick="shixueToggleSrc()"><svg viewBox="0 0 24 24"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg></button>
+  <button class="shixue-btn" id="shixue-qr-btn" title="复制链接" onclick="shixueCopyLink()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 14h3v3h-3zM14 18h3v3h-3zM19 19h2v2h-2z"/></svg></button>
+  <button class="shixue-btn" id="shixue-fav-btn" title="收藏" onclick="shixueToggleFav(this)"><svg viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg></button>
+  <button class="shixue-btn" title="重新运行" onclick="shixueReload()"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></svg></button>
+</div>
+<div class="shixue-frame-wrap" id="shixue-frame-wrap">
+  <iframe id="shixue-frame" title="$escapedTitle" srcdoc="$escapedDoc"></iframe>
+</div>
+<pre id="shixue-src">$escapedDoc</pre>
+<div class="shixue-toast" id="shixue-toast"></div>
+<script>
+function shixueToast(msg){
+  var t=document.getElementById('shixue-toast');
+  t.textContent=msg;t.classList.add('show');
+  setTimeout(function(){t.classList.remove('show');},1400);
+}
+function shixueToggleSrc(){
+  var p=document.getElementById('shixue-src');
+  var w=document.getElementById('shixue-frame-wrap');
+  var show=p.style.display!=='block';
+  p.style.display=show?'block':'none';
+  w.style.display=show?'none':'block';
+}
+function shixueReload(){
+  var f=document.getElementById('shixue-frame');
+  f.srcdoc=f.getAttribute('srcdoc');
+  shixueToast('已重新运行');
+}
+function shixueCopyLink(){
+  var u=location.href;
+  function done(){shixueToast('链接已复制');}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(u).then(done,function(){shixueToast(u);});
+  }else{
+    var i=document.createElement('textarea');i.value=u;document.body.appendChild(i);i.select();
+    try{document.execCommand('copy');done();}catch(e){shixueToast(u);}
+    i.remove();
+  }
+}
+function shixueToggleFav(btn){
+  var on=btn.classList.toggle('active');
+  try{localStorage.setItem('shixue_lan_fav',on?'1':'0');}catch(e){}
+  shixueToast(on?'已收藏':'已取消收藏');
+}
+try{if(localStorage.getItem('shixue_lan_fav')==='1'){
+  document.getElementById('shixue-fav-btn').classList.add('active');
+}}catch(e){}
+</script>
+</body>
+</html>''';
+}
+
+/// HTML 属性值转义（引号与实体字符）
+String _escapeHtmlAttr(String s) => s
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
 
 /// 全屏运行 AI 输出的 HTML 项目（WebView / sandbox iframe），支持收藏与重新运行。
 Future<void> showHtmlRunner(
@@ -160,6 +271,17 @@ class _HtmlRunnerPageState extends State<HtmlRunnerPage> {
     super.dispose();
   }
 
+  /// 右上角「局域网分享」：把当前页面挂在本机 HTTP 服务器上，
+  /// 弹层展示二维码，同 WiFi 下扫码即可查看；关闭弹层即停服务器。
+  Future<void> _showLanShare() async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (_) =>
+          LanShareSheet(html: widget.html, title: widget.title),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = widget.app;
@@ -199,6 +321,13 @@ class _HtmlRunnerPageState extends State<HtmlRunnerPage> {
                       icon: LucideIcons.codeXml,
                       label: '查看源代码',
                       onTap: _showSource,
+                    ),
+                    const SizedBox(width: 8),
+                    _RunnerIconButton(
+                      key: const ValueKey('html-runner-qr'),
+                      icon: LucideIcons.qrCode,
+                      label: '局域网分享（同 WiFi 扫码查看）',
+                      onTap: _showLanShare,
                     ),
                     const SizedBox(width: 8),
                     if (app != null) ...[
@@ -446,6 +575,147 @@ class _HtmlSourceSheetState extends State<_HtmlSourceSheet> {
   }
 }
 
+/// 「局域网分享」弹层：把 HTML 挂在本机 HTTP 服务器上并展示二维码，
+/// 同一 WiFi 下的设备扫码即可直接打开页面。弹层关闭即停服务器。
+class LanShareSheet extends StatefulWidget {
+  final String html;
+
+  /// 页面标题：扫码打开的页面顶部会显示同款深色标题栏
+  final String title;
+
+  /// 测试注入用：传入则使用该实例，否则内部自建（关闭时自停）
+  final LanHtmlServer? server;
+  const LanShareSheet(
+      {Key? key, required this.html, this.title = '', this.server})
+      : super(key: key);
+
+  @override
+  State<LanShareSheet> createState() => _LanShareSheetState();
+}
+
+class _LanShareSheetState extends State<LanShareSheet> {
+  late final LanHtmlServer _server =
+      widget.server ?? LanHtmlServer();
+  /// 是否拥有服务器所有权（注入的实例不由弹层停止）
+  bool get _ownsServer => widget.server == null;
+  String? _url;
+  String? _error;
+  bool _copied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _server
+        .start(wrapLanSharePage(widget.html, widget.title))
+        .then((url) {
+      if (mounted) setState(() => _url = url);
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = '$e');
+    });
+  }
+
+  @override
+  void dispose() {
+    if (_ownsServer) _server.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 420),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1D1E23),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white12),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('局域网分享',
+                style: ts(16, w: FontWeight.w700, color: Colors.white)),
+            const SizedBox(height: 6),
+            Text(
+              '手机/平板连接同一 WiFi，用相机或扫码 App 扫一扫即可打开本页',
+              style: ts(12, color: Colors.white60),
+            ),
+            const SizedBox(height: 16),
+            if (_error != null) ...[
+              Icon(LucideIcons.wifiOff, size: 36, color: Colors.white38),
+              const SizedBox(height: 10),
+              Text(
+                '启动失败：$_error',
+                key: const ValueKey('lan-share-error'),
+                style: ts(13, color: Colors.white70),
+              ),
+            ] else if (_url == null) ...[
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
+                ),
+              ),
+            ] else ...[
+              Center(
+                child: Container(
+                  key: const ValueKey('lan-share-qr'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: QrImageView(
+                    data: _url!,
+                    size: 216,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: Text(
+                  _url!,
+                  key: const ValueKey('lan-share-url'),
+                  style: ts(13, w: FontWeight.w600,
+                      color: Colors.white),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (_url != null)
+                  TextButton(
+                    key: const ValueKey('lan-share-copy'),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: _url!));
+                      setState(() => _copied = true);
+                    },
+                    child: Text(_copied ? '已复制' : '复制链接',
+                        style: ts(13, color: Colors.white70)),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text('关闭', style: ts(13, color: Colors.white70)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _RunnerIconButton extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -559,12 +829,25 @@ class _CardLoadQueue {
 
 class _InlineHtmlCardState extends State<InlineHtmlCard>
     with AutomaticKeepAliveClientMixin<InlineHtmlCard> {
-  /// 卡片高度下限与上限：太扁会看不清内容，太高会挤占整屏阅读空间
+  /// 卡片高度下限：太扁会看不清内容
   static const double _minHeight = 56;
-  static const double _maxHeight = 640;
+
+  /// 折叠时默认最高约一屏（至少 640），绝大多数页面可一次完整显示；
+  /// 超过一屏时由底部「展开完整页面」按钮切换到完整高度，不再硬裁内容。
+  static const double _expandedMaxHeight = 4000;
+
+  /// 折叠上限：按当前屏幕高度自适应，避免小屏卡片过高、大屏仍被截成一小块
+  double get _inlineMaxHeight =>
+      MediaQuery.sizeOf(context).height.clamp(640.0, 1600.0);
 
   String _html = '';
   double? _contentHeight;
+
+  /// 探针上报的真实内容高度（未截断），用于判断是否提供展开入口
+  double? _reportedHeight;
+
+  /// 是否已展开到完整内容高度
+  bool _expanded = false;
 
   /// 卡片内容是否已真正开始加载（false 时显示加载动画占位）
   bool _activated = false;
@@ -599,6 +882,8 @@ class _InlineHtmlCardState extends State<InlineHtmlCard>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.card.html != widget.card.html) {
       _contentHeight = null;
+      _reportedHeight = null;
+      _expanded = false;
       _prepare();
     }
   }
@@ -628,11 +913,24 @@ class _InlineHtmlCardState extends State<InlineHtmlCard>
 
   void _onContentHeight(double raw) {
     if (!mounted) return;
-    final next = raw.clamp(_minHeight, _maxHeight).toDouble();
+    _reportedHeight = raw;
+    _applyHeight();
+  }
+
+  void _applyHeight() {
+    final raw = _reportedHeight;
+    if (raw == null || !mounted) return;
+    final maxH = _expanded ? _expandedMaxHeight : _inlineMaxHeight;
+    final next = raw.clamp(_minHeight, maxH).toDouble();
     final cur = _contentHeight;
     // 高度变化不足 2px 时忽略，避免内容轻微抖动引起反复布局
     if (cur != null && (cur - next).abs() < 2) return;
     setState(() => _contentHeight = next);
+  }
+
+  void _toggleExpanded() {
+    setState(() => _expanded = !_expanded);
+    _applyHeight();
   }
 
   @override
@@ -731,6 +1029,7 @@ class _InlineHtmlCardState extends State<InlineHtmlCard>
                                   height: 176,
                                   placeholderHeight: 176,
                                   fit: BoxFit.cover,
+                                  cacheWidth: 1080,
                                 )
                               : Image.network(
                                   card.image.trim(),
@@ -808,7 +1107,7 @@ class _InlineHtmlCardState extends State<InlineHtmlCard>
                             : 360.0;
                         // 内容尚未上报高度前，先按 16:9 占位，避免加载时高度塌陷
                         final fallback = (width * 9 / 16)
-                            .clamp(_minHeight, _maxHeight)
+                            .clamp(_minHeight, _inlineMaxHeight)
                             .toDouble();
                         final height = _contentHeight ?? fallback;
                         return SizedBox(
@@ -827,6 +1126,44 @@ class _InlineHtmlCardState extends State<InlineHtmlCard>
                           ),
                         );
                       },
+                    ),
+                  // 内容超过默认折叠上限时，提供一键展开/收起，避免网页被截断
+                  if (hasWeb &&
+                      _reportedHeight != null &&
+                      _reportedHeight! > _inlineMaxHeight + 2)
+                    Semantics(
+                      button: true,
+                      label: _expanded ? '收起网页卡片' : '展开完整页面',
+                      child: GestureDetector(
+                        key: const ValueKey('html-card-expand'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _toggleExpanded,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          color: C.card,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                _expanded ? '收起' : '展开完整页面',
+                                style: ts(
+                                  12.5,
+                                  w: FontWeight.w600,
+                                  color: app.accent.hex,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                _expanded
+                                    ? LucideIcons.chevronUp
+                                    : LucideIcons.chevronDown,
+                                size: 14,
+                                color: app.accent.hex,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                 ],
               ),

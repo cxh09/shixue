@@ -52,13 +52,11 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('更多菜单与设备检测页不再出现朗读入口，语音识别仍保留', (WidgetTester tester) async {
+  testWidgets('软件设置与设备检测页不再出现朗读入口，语音识别仍保留', (WidgetTester tester) async {
     final app = await boot(tester);
-    app.openSheet('more');
+    app.openAppearance();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('朗读最近一条回复'), findsNothing);
-    expect(find.text('复制整段对话'), findsOneWidget);
-    expect(find.text('分享这段对话'), findsOneWidget);
 
     app.openSheet('device');
     await tester.pump(const Duration(milliseconds: 500));

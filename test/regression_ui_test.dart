@@ -177,7 +177,7 @@ void main() {
 
     final stop = find.byKey(const ValueKey('ask-stop'));
     expect(stop, findsOneWidget);
-    expect(find.byKey(const ValueKey('ask-add-btn')), findsNothing);
+    expect(find.byKey(const ValueKey('ask-add-btn')), findsOneWidget);
     await tester.tap(stop);
     await tester.pump();
     expect(app.ask.asking, isFalse);

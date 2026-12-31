@@ -27,12 +27,9 @@ void main() {
     expect(app.needsSetup, true);
     expect(app.modeLabel, '未配置 API');
 
-    app.settings.mode = 'dify';
-    expect(app.needsSetup, true);
-    expect(app.modeLabel, '未配置 API');
-    app.settings.workflowKey = 'wf-1';
+    app.settings.llmKey = 'sk-test';
     expect(app.needsSetup, false);
-    expect(app.modeLabel, 'Dify 接入');
+    expect(app.modeLabel, '大模型 API');
     app.dispose();
   });
 
@@ -78,26 +75,27 @@ void main() {
     expect(app.needsSetup, false);
     expect(app.modeLabel, '大模型 API');
     expect(app.toast.theme, 'warning');
-    expect(app.toast.text, '已保存');
+    expect(app.toast.text, contains('已保存'));
+    expect(app.toast.text, contains('明文 HTTP'));
 
-    // Dify 模式：必须有 Workflow Key
+    // 缺少 Key / 模型名时拒绝保存
     app.openSettings();
     app.settingsDraft
-      ..mode = 'dify'
-      ..baseUrl = 'https://api.dify.ai/v1'
-      ..workflowKey = '';
+      ..llmKey = ''
+      ..llmModel = '';
     app.saveSettings();
     expect(app.toast.text, '请填写Key');
     expect(app.sheet, 'settings');
     app.dispose();
   });
 
-  test('isInsecureUrl：仅公网明文 HTTP 判定为不安全', () {
+  test('isInsecureUrl：除本机回环外，明文 HTTP 一律判定为不安全', () {
     expect(AppState.isInsecureUrl('https://api.deepseek.com/v1'), false);
     expect(AppState.isInsecureUrl('http://api.deepseek.com/v1'), true);
     expect(AppState.isInsecureUrl('http://127.0.0.1:11434/v1'), false);
     expect(AppState.isInsecureUrl('http://localhost:11434/v1'), false);
-    expect(AppState.isInsecureUrl('http://192.168.1.8:8000/v1'), false);
+    // 系统仅放行本机回环明文，局域网地址同样视为不安全
+    expect(AppState.isInsecureUrl('http://192.168.1.8:8000/v1'), true);
     expect(AppState.isInsecureUrl(''), false);
   });
 
@@ -106,8 +104,7 @@ void main() {
     app.settings
       ..llmBaseUrl = 'https://api.deepseek.com/v1'
       ..llmKey = 'sk-secret'
-      ..llmModel = 'deepseek-chat'
-      ..workflowKey = 'wf-secret';
+      ..llmModel = 'deepseek-chat';
     const img = 'data:image/jpeg;base64,AAAA';
     app.history.add(HistoryEntry(
       id: 'h1',
@@ -143,7 +140,6 @@ void main() {
     expect(slim['version'], kAppVersion);
     expect(slim.containsKey('app'), true);
     expect((slim['settings'] as Map).containsKey('llmKey'), false);
-    expect((slim['settings'] as Map).containsKey('workflowKey'), false);
     final slimHist = (slim['history'] as List).first as Map<String, dynamic>;
     expect((slimHist['form'] as Map)['qImg'], '');
     expect(((slimHist['chat'] as List).first as Map)['image'], '');

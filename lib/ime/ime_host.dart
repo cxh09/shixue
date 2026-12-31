@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../responsive.dart';
 import '../state.dart';
 import 'ime_keyboard.dart';
 
@@ -115,7 +114,7 @@ class _ImeHostState extends State<ImeHost> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
-    final tablet = size.shortestSide >= kTabletMinShortestSide;
+    final tablet = size.width > size.height;
     return AnimatedBuilder(
       animation: _anim,
       builder: (context, _) {

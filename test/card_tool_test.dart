@@ -124,7 +124,7 @@ void main() {
     expect(frag, contains('shixue-height-probe'));
   });
 
-  test('高度探针脚本：卡片样式里的 100vh 改写为 auto，正文文本不受影响', () {
+  test('高度探针脚本：卡片样式里的 100vh 改写为固定像素，正文文本不受影响', () {
     const html = '<!DOCTYPE html><html><head><style>'
         'body{margin:0;min-height:100vh;padding:24px}'
         '.wrap{min-height:100dvh}@media(min-height:100svh){.x{color:red}}'
@@ -132,17 +132,18 @@ void main() {
         '<div style="height:100vh">说明文字 100vh</div>'
         '</body></html>';
     final out = injectHeightProbeScript(html, 'card-1');
-    // 样式块和 style 属性里的视口单位被中和，避免「测量→撑高→再测量」循环
-    expect(out, contains('min-height:auto;padding:24px'));
-    expect(out, contains('.wrap{min-height:auto}'));
-    expect(out, contains('style="height:auto"'));
+    // 视口单位改为固定像素：既切断「测量→撑高→再测量」循环，又保留容器高度
+    expect(out, contains('min-height:$kViewportHeightFallbackPx;padding:24px'));
+    expect(out, contains('.wrap{min-height:$kViewportHeightFallbackPx}'));
+    expect(out, contains('style="height:$kViewportHeightFallbackPx"'));
     expect(out, isNot(contains('min-height:100vh')));
     expect(out, isNot(contains('height:100dvh')));
     // 正文里展示的代码文本保持原样
     expect(out, contains('>说明文字 100vh<'));
-    // 测量不再依赖 documentElement.scrollHeight（其值不小于视口高度，只会涨不会缩）
-    expect(out, isNot(contains('documentElement.scrollHeight')));
+    // 测量兼顾 body 与真正超出视口的 documentElement.scrollHeight
     expect(out, contains('b.scrollHeight'));
+    expect(out, contains('de.scrollHeight > vh + 2'));
+    expect(out, contains('MutationObserver'));
     expect(out, contains('min-height:0!important'));
   });
 
@@ -414,7 +415,6 @@ void main() {
     final app = AppState();
     await app.init();
     app.settings
-      ..mode = 'llm'
       ..llmBaseUrl = 'http://127.0.0.1:${server.port}/v1'
       ..llmKey = 'sk-test'
       ..llmModel = 'deepseek-chat'
@@ -532,15 +532,33 @@ void main() {
     await tester.pump();
     expect(viewHeight(), closeTo(320, 0.5));
 
-    // 内容过高时限制在 640 以内，超出部分卡片内部滚动
+    // 内容高于一屏时折叠到约一屏（844），并提供「展开完整页面」入口
     report!(2000);
     await tester.pump();
-    expect(viewHeight(), closeTo(640, 0.5));
+    expect(viewHeight(), closeTo(844, 0.5));
+    expect(find.byKey(const ValueKey('html-card-expand')), findsOneWidget);
+    expect(find.text('展开完整页面'), findsOneWidget);
+
+    // 展开后按真实内容高度显示，不再截断网页
+    await tester.ensureVisible(find.byKey(const ValueKey('html-card-expand')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('html-card-expand')));
+    await tester.pump();
+    expect(viewHeight(), closeTo(2000, 0.5));
+    expect(find.text('收起'), findsOneWidget);
+
+    // 收起后恢复一屏高度
+    await tester.ensureVisible(find.byKey(const ValueKey('html-card-expand')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('html-card-expand')));
+    await tester.pump();
+    expect(viewHeight(), closeTo(844, 0.5));
 
     // 内容过少时只做很低的保底（56），避免单行卡片底部留大块空白
     report!(20);
     await tester.pump();
     expect(viewHeight(), closeTo(56, 0.5));
+    expect(find.byKey(const ValueKey('html-card-expand')), findsNothing);
   });
 
 
@@ -855,7 +873,6 @@ void main() {
     final app = AppState();
     await app.init();
     app.settings
-      ..mode = 'llm'
       ..llmBaseUrl = 'http://127.0.0.1:${server.port}/v1'
       ..llmKey = 'sk-test'
       ..llmModel = 'deepseek-chat';

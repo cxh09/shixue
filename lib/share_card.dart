@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'safe_log.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -88,15 +90,19 @@ class SharePosterCard extends StatelessWidget {
       children.add(_buildAiLikeConversation(effective));
     }
 
-    return ColoredBox(
-      color: C.bg,
-      child: Padding(
-        // 与答疑列表 ListView 的 padding (16, 6, 16, 14) 完全一致
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: children,
+    // 海报排版固定按设计稿字号渲染，不跟随系统「字体大小」缩放，
+    // 避免真机把系统字体调大后行宽溢出、导出图与设计不一致。
+    return MediaQuery.withNoTextScaling(
+      child: ColoredBox(
+        color: C.bg,
+        child: Padding(
+          // 与答疑列表 ListView 的 padding (16, 6, 16, 14) 完全一致
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: children,
+          ),
         ),
       ),
     );
@@ -397,6 +403,12 @@ String htmlCardPlainText(String html) {
 /// 将屏幕上已绘制的 RepaintBoundary 导出为 PNG 字节
 const double kShareImageWidthPx = 1080;
 
+/// 分享长图的固定逻辑宽度（dp）。
+/// 无论手机还是平板，海报都按这个宽度排版，再导出为 [kShareImageWidthPx] 宽的 PNG。
+/// 这样不同 DPI / 屏幕尺寸的设备生成的图片排版与字号完全一致，
+/// 不会出现平板上因为排版更宽而显得字小、行密的问题。
+const double kSharePosterLogicalWidth = 390;
+
 Future<Uint8List?> captureBoundaryPng(
   GlobalKey boundaryKey, {
   double? pixelRatio,
@@ -408,9 +420,31 @@ Future<Uint8List?> captureBoundaryPng(
   if (renderObject is! RenderRepaintBoundary || !renderObject.hasSize) {
     return null;
   }
-  final ratio = targetWidth != null && renderObject.size.width > 0
-      ? targetWidth / renderObject.size.width
+  final size = renderObject.size;
+  if (size.isEmpty) return null;
+  final ratio = targetWidth != null && size.width > 0
+      ? targetWidth / size.width
       : (pixelRatio ?? 2);
+  final outW = (size.width * ratio).ceil();
+  final outH = (size.height * ratio).ceil();
+  // 多题卡片海报（20 题可达 3 万像素以上）单次 toImage 可能超过 GPU 最大纹理尺寸
+  // （常见 8192 / 16384），在真机上会被截断或错位。超长时按竖向分片截取再拼回整张。
+  const maxSlicePx = 4096;
+  // RepaintBoundary 的 OffsetLayer 支持按子矩形 toImage，用于超长海报分片截取
+  // ignore: invalid_use_of_protected_member
+  final layer = renderObject.layer;
+  if (outH > maxSlicePx && layer is OffsetLayer) {
+    final stitched = await _captureInSlices(
+      layer,
+      size: size,
+      ratio: ratio,
+      outW: outW,
+      outH: outH,
+      maxSlicePx: maxSlicePx,
+    );
+    if (stitched != null) return stitched;
+    // 分片失败时回退到整张截取
+  }
   ui.Image? image;
   try {
     image = await renderObject.toImage(pixelRatio: ratio);
@@ -423,7 +457,54 @@ Future<Uint8List?> captureBoundaryPng(
   }
 }
 
-/// 长按菜单「分享」入口：打开「分享到」面板（文字分享 / 生成图片 / 复制文字）
+/// 竖向分片截取 RepaintBoundary 的 Layer 再拼成一张完整 PNG
+Future<Uint8List?> _captureInSlices(
+  OffsetLayer layer, {
+  required Size size,
+  required double ratio,
+  required int outW,
+  required int outH,
+  required int maxSlicePx,
+}) async {
+  final slices = <ui.Image>[];
+  ui.Image? merged;
+  try {
+    var yPx = 0;
+    while (yPx < outH) {
+      final slicePx = math.min(maxSlicePx, outH - yPx);
+      final y0 = yPx / ratio;
+      final y1 = math.min(size.height, (yPx + slicePx) / ratio);
+      final img = await layer.toImage(
+        Rect.fromLTWH(0, y0, size.width, y1 - y0),
+        pixelRatio: ratio,
+      );
+      slices.add(img);
+      yPx += slicePx;
+    }
+    if (slices.isEmpty) return null;
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec);
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    var dy = 0.0;
+    for (final s in slices) {
+      canvas.drawImage(s, Offset(0, dy), paint);
+      dy += s.height.toDouble();
+    }
+    final totalH = math.max(outH, dy.ceil());
+    merged = await rec.endRecording().toImage(outW, totalH);
+    final data = await merged.toByteData(format: ui.ImageByteFormat.png);
+    return data?.buffer.asUint8List();
+  } catch (_) {
+    return null;
+  } finally {
+    for (final s in slices) {
+      s.dispose();
+    }
+    merged?.dispose();
+  }
+}
+
+/// 长按菜单「分享」入口：打开「分享」面板（文字分享 / 生成图片 / 复制文字）
 Future<void> showMessageShareSheet(
   BuildContext context,
   AppState app,
@@ -464,7 +545,7 @@ Future<void> showMessageShareSheet(
                 Row(
                   children: [
                     Text(
-                      '分享到',
+                      '分享',
                       style: ts(17, w: FontWeight.w700, color: C.strong),
                     ),
                     const Spacer(),
@@ -483,8 +564,6 @@ Future<void> showMessageShareSheet(
                     ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text('支持直接分享文字，或生成卡片图片后保存、分享', style: ts(12, color: C.text3)),
                 const SizedBox(height: 16),
                 Row(
                   children: [
@@ -664,7 +743,7 @@ Future<void> showShareImagePreview(
             );
           }
         }
-      } catch (_) {}
+      } catch (e) { logIgnored(e); }
       setSheetState(() {});
     }
     cardsReady = true;
@@ -687,10 +766,12 @@ Future<void> showShareImagePreview(
         bool statusOk = true;
         return StatefulBuilder(
           builder: (ctx, setState) {
-            final screenW = MediaQuery.of(ctx).size.width;
+            // 海报固定按手机端逻辑宽度排版，平板/桌面端由 FittedBox 缩放显示
+            const posterW = kSharePosterLogicalWidth;
             if (!renderStarted && cards.isNotEmpty) {
               renderStarted = true;
-              final cardW = (screenW - 34).round().clamp(240, 1200);
+              // 卡片截图宽度与海报内容区实际宽度一致，保证排版与清晰度匹配
+              final cardW = (posterW - 32).round().clamp(240, 1200);
               renderCards(setState, widthCss: cardW);
             }
 
@@ -701,9 +782,10 @@ Future<void> showShareImagePreview(
                 status = cards.isEmpty ? '' : '正在把网页卡片渲染进图片…';
               });
               try {
-                // 导出前确保网页卡片截图全部完成，避免把加载占位画进最终图片
+                // 导出前确保网页卡片截图全部完成，避免把加载占位画进最终图片。
+                // 多题卡片逐张离屏渲染耗时较长（20 题约 15~30s），等待上限放宽到 45s。
                 var waited = 0;
-                while (!cardsReady && waited < 18000) {
+                while (!cardsReady && waited < 45000) {
                   await Future<void>.delayed(const Duration(milliseconds: 60));
                   waited += 60;
                 }
@@ -828,7 +910,8 @@ Future<void> showShareImagePreview(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: LayoutBuilder(
                           builder: (ctx, box) {
-                            final posterW = MediaQuery.of(ctx).size.width;
+                            // 海报固定手机端逻辑宽度；预览区更窄时由 FittedBox 缩小
+                            const posterW = kSharePosterLogicalWidth;
                             return Align(
                               alignment: Alignment.topCenter,
                               child: SingleChildScrollView(

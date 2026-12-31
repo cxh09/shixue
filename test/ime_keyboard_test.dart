@@ -84,6 +84,13 @@ Future<AppState> _boot(WidgetTester tester,
   return app;
 }
 
+/// 独立页面转场需要先 pump 一帧启动动画，再推进足够时长
+Future<void> _pumpPage(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
 Finder _chatField() => find.descendant(
     of: find.byType(PlainInput), matching: find.byType(TextField));
 
@@ -117,13 +124,15 @@ void main() {
     expect(find.text('系统键盘'), findsWidgets);
 
     await tester.tap(row);
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    await tester.tap(find.text('内置输入法'));
+    await _pumpPage(tester);
+    expect(find.text('键盘来源'), findsOneWidget);
+    expect(find.text('选择键盘来源'), findsNothing);
+    expect(find.text('输入方式'), findsOneWidget);
+    expect(find.text('内置输入法的键位布局'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('ime-opt-builtin')));
     await tester.pump(const Duration(milliseconds: 60));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
+    app.goBack();
+    await _pumpPage(tester);
     expect(app.settings.imeEnabled, isTrue);
     expect(app.ime.enabled, isTrue);
 
@@ -235,7 +244,7 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('系统键盘模式隐藏输入模式；开启内置输入法后再显示并可切全拼/九键',
+  testWidgets('输入法独立页：第一段「键盘来源」，第二段「输入方式」，切换即时生效',
       (WidgetTester tester) async {
     final app = await _boot(tester);
     await tester.pump(const Duration(milliseconds: 200));
@@ -243,77 +252,52 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     final row = find.byKey(const ValueKey('ime-source-row'));
-    final modeRow = find.byKey(const ValueKey('ime-mode-row'));
     expect(row, findsOneWidget);
-    // 系统键盘模式下不显示「输入模式」设置项，其余设置正常展示
-    expect(modeRow, findsNothing);
-    expect(find.text('输入模式'), findsNothing);
     expect(find.text('系统键盘'), findsWidgets);
-    expect(find.text('外观模式'), findsOneWidget);
-
-    // 第一步：输入法只提供「系统键盘 / 内置输入法」两个选项
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    expect(find.text('选择系统键盘或内置输入法'), findsOneWidget);
-    expect(find.text('内置输入法'), findsOneWidget);
-    expect(find.text('全拼'), findsNothing);
-    expect(find.text('九键'), findsNothing);
-    await tester.tap(find.text('内置输入法'));
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(app.settings.imeEnabled, isTrue);
-    expect(app.settings.imeLayout, 'qwerty');
-    expect(find.text('内置输入法'), findsOneWidget);
-    // 开启内置输入法后才出现「输入模式」
-    expect(modeRow, findsOneWidget);
-    expect(find.text('全拼'), findsOneWidget);
-
-    // 第二步：输入模式提供「全拼 / 九键」
-    await tester.tap(modeRow);
-    await tester.pumpAndSettle();
-    expect(find.text('选择内置输入法的键位布局'), findsOneWidget);
-    expect(find.text('全拼'), findsWidgets);
-    expect(find.text('九键'), findsOneWidget);
-    await tester.tap(find.text('九键'));
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(app.settings.imeEnabled, isTrue);
-    expect(app.settings.imeLayout, 't9');
-    expect(find.text('九键'), findsOneWidget);
-
-    // 再切回全拼
-    await tester.tap(modeRow);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('全拼').last);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(app.settings.imeLayout, 'qwerty');
-    expect(find.text('全拼'), findsOneWidget);
-
-    // 切回系统键盘后「输入模式」再次隐藏
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('系统键盘').last);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(app.settings.imeEnabled, isFalse);
-    expect(modeRow, findsNothing);
+    expect(find.text('外观选项'), findsOneWidget);
     expect(find.text('输入模式'), findsNothing);
-    expect(find.text('全拼'), findsNothing);
-    expect(find.text('系统键盘'), findsOneWidget);
+
+    await tester.tap(row);
+    await _pumpPage(tester);
+    expect(find.text('输入法').last, findsOneWidget);
+    expect(find.text('键盘来源'), findsOneWidget);
+    expect(find.text('选择键盘来源'), findsNothing);
+    expect(find.text('输入方式'), findsOneWidget);
+    expect(find.text('内置输入法的键位布局'), findsNothing);
+    expect(find.text('全拼'), findsOneWidget);
+    expect(find.text('九键'), findsOneWidget);
+    expect(find.text('切换到「内置输入法」后可选择输入方式'), findsOneWidget);
+
+    // 系统键盘下不可选输入方式
+    await tester.tap(find.byKey(const ValueKey('ime-mode-t9')));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(app.settings.imeLayout, 'qwerty');
+
+    // 切到内置输入法后两段均可选
+    await tester.tap(find.byKey(const ValueKey('ime-opt-builtin')));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(app.settings.imeEnabled, isTrue);
+    expect(find.text('切换到「内置输入法」后可选择输入方式'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('ime-mode-t9')));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(app.settings.imeLayout, 't9');
+    await tester.tap(find.byKey(const ValueKey('ime-mode-qwerty')));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(app.settings.imeLayout, 'qwerty');
+
+    // 切回系统键盘
+    await tester.tap(find.byKey(const ValueKey('ime-opt-system')));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(app.settings.imeEnabled, isFalse);
+    app.goBack();
+    await _pumpPage(tester);
+    expect(app.sheet, '');
 
     app.dispose();
   });
 
-  testWidgets('输入法选项可在系统键盘与内置完整词库间切换', (WidgetTester tester) async {
+  testWidgets('我的页输入法行展示当前来源，进入独立页可直接切换系统键盘',
+      (WidgetTester tester) async {
     final app = await _boot(tester);
     app.setImeEnabled(true);
     await tester.pump(const Duration(milliseconds: 100));
@@ -321,25 +305,18 @@ void main() {
     await tester.tap(find.text('我的').last);
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 内置输入法开启后，输入法显示「内置输入法」，输入模式默认显示「全拼」
     expect(find.byKey(const ValueKey('ime-source-row')), findsOneWidget);
     expect(find.text('内置输入法'), findsOneWidget);
-    expect(find.text('全拼'), findsOneWidget);
     expect(app.settings.imeEnabled, isTrue);
 
-    // 输入法面板只提供系统键盘与内置输入法，不再出现轻量词库
     await tester.tap(find.byKey(const ValueKey('ime-source-row')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    expect(find.byKey(const ValueKey('choice-sheet-confirm')), findsOneWidget);
-    expect(find.text('内置输入法'), findsWidgets);
+    await _pumpPage(tester);
     expect(find.text('内置 · 轻量词库'), findsNothing);
-    await tester.tap(find.text('系统键盘').last);
+    await tester.tap(find.byKey(const ValueKey('ime-opt-system')));
     await tester.pump(const Duration(milliseconds: 60));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
     expect(app.settings.imeEnabled, isFalse);
+    app.goBack();
+    await _pumpPage(tester);
     expect(find.text('系统键盘'), findsWidgets);
 
     app.dispose();

@@ -9,6 +9,7 @@ import 'image_viewer.dart';
 import 'md.dart';
 import 'plot.dart';
 import 'models.dart';
+import 'new_tools.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -61,7 +62,8 @@ class AiDisclaimer extends StatelessWidget {
 /* AI 消息下方的操作图标行 */
 class MsgOpsRow extends StatelessWidget {
   final List<MsgOp> ops;
-  const MsgOpsRow(this.ops, {Key? key}) : super(key: key);
+  final Widget? trailing;
+  const MsgOpsRow(this.ops, {Key? key, this.trailing}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +93,10 @@ class MsgOpsRow extends StatelessWidget {
                 ),
               ),
             ),
+          if (trailing != null) ...[
+            const Spacer(),
+            trailing!,
+          ],
         ],
       ),
     );
@@ -127,7 +133,15 @@ class UserBubble extends StatelessWidget {
             children: [
               if (m.docId.isNotEmpty || m.docName.isNotEmpty)
                 _BubbleDoc(m.docName),
-              if (m.image.isNotEmpty) _BubbleImage(m.image),
+              if (m.allImages.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 0,
+                  children: [
+                    for (var i = 0; i < m.allImages.length; i++)
+                      _BubbleImage(m.allImages[i], i),
+                  ],
+                ),
               Text(m.text, style: ts(14.5, color: C.text, h: 1.6)),
             ],
           ),
@@ -177,7 +191,8 @@ class _BubbleDoc extends StatelessWidget {
 
 class _BubbleImage extends StatelessWidget {
   final String image;
-  const _BubbleImage(this.image);
+  final int index;
+  const _BubbleImage(this.image, [this.index = 0]);
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +202,9 @@ class _BubbleImage extends StatelessWidget {
         button: true,
         label: '查看图片',
         child: GestureDetector(
-          key: const ValueKey('chat-image'),
+          key: index == 0
+              ? const ValueKey('chat-image')
+              : ValueKey('chat-image-$index'),
           behavior: HitTestBehavior.opaque,
           onTap: () => showImageViewer(context, image, tag: '图片'),
           child: ClipRRect(
@@ -370,7 +387,9 @@ class _ThinkingPanelState extends State<ThinkingPanel> {
             Container(
               key: const ValueKey('thinking-body'),
               width: double.infinity,
-              constraints: const BoxConstraints(maxHeight: 220),
+              // 思考中限制在 220 高并自动跟到底；思考结束后取消高度上限，
+              // 展开即可看到完整思考内容（此前固定 220，只能看到一小部分）
+              constraints: BoxConstraints(maxHeight: m.reasoningActive ? 220.0 : 2400.0),
               padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
               decoration: BoxDecoration(
                 color: C.fill,
@@ -505,7 +524,7 @@ class _AskUserCardState extends State<AskUserCard> {
         lines.add('${q.text}：$ans');
       }
     }
-    AppScope.of(context).answerAsk(m, lines.join('\n'));
+    AppScope.read(context).answerAsk(m, lines.join('\n'));
   }
 
   @override
@@ -923,6 +942,22 @@ class AiTextBlock extends StatelessWidget {
         ),
       );
     }
+    if (showPlot && m.reportTool != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: ReportToolCard(m),
+        ),
+      );
+    }
+    if (showPlot && m.uploadRequest != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: UploadRequestCard(m),
+        ),
+      );
+    }
     if (note != null && note!.isNotEmpty && !m.typing) {
       // 常驻灰条：例如「本地示例回复（未配置 API）」，避免误当成真实 AI 结果
       children.add(
@@ -946,6 +981,9 @@ class AiTextBlock extends StatelessWidget {
           ),
         ),
       );
+    }
+    if (m.hasTokens && !m.typing && !m.pending) {
+      children.add(TokenUsageLine(m));
     }
     // 工具调用 / 自检 / 续写占位：还没有正文内容时也给出明确状态，
     // 避免长时间看不到任何变化、误以为 AI 没有输出

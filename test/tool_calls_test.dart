@@ -624,4 +624,195 @@ void main() {
     expect(app.askTranscript(), contains('【向用户提问】你是哪一步开始不确定的？'));
     app.dispose();
   });
+
+  test('流式工具参数未完整时不触发展示回调，完成后只回调一次', () async {
+    final args = jsonEncode({
+      'question': '你想先看哪一步？',
+      'options': ['求导过程', '单调区间'],
+    });
+    final cut = args.length ~/ 2;
+    final server = await _serve((req) async {
+      await utf8.decoder.bind(req).join();
+      req.response.headers.set(
+        'content-type',
+        'text/event-stream; charset=utf-8',
+      );
+      // 第一片只有半截 JSON，不应提前触发展示回调
+      req.response.write(_sse(_toolChunk('ask_user', args.substring(0, cut))));
+      req.response.write(
+        _sse({
+          'choices': [
+            {
+              'delta': {
+                'tool_calls': [
+                  {
+                    'index': 0,
+                    'function': {'arguments': args.substring(cut)},
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+      req.response.write(
+        _sse({
+          'choices': [
+            {'delta': {}, 'finish_reason': 'tool_calls'},
+          ],
+        }),
+      );
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    var calls = 0;
+    final res = await Llm.ask(
+      _settings(server.port),
+      const [],
+      '这题怎么讲',
+      '',
+      onAskUser: (q, opts) => calls++,
+    );
+    expect(calls, 1);
+    expect(res.askQuestion, '你想先看哪一步？');
+    expect(res.askOptions, ['求导过程', '单调区间']);
+  });
+
+  test('render_card 续轮达到上限后停止，不会无限请求模型', () async {
+    var requests = 0;
+    final server = await _serve((req) async {
+      requests++;
+      await utf8.decoder.bind(req).join();
+      req.response.headers.set(
+        'content-type',
+        'text/event-stream; charset=utf-8',
+      );
+      final args = jsonEncode({
+        'title': '卡$requests',
+        'url': 'https://example.com/$requests',
+      });
+      req.response.write(_sse(_toolChunk('render_card', args)));
+      req.response.write(
+        _sse({
+          'choices': [
+            {'delta': {}, 'finish_reason': 'tool_calls'},
+          ],
+        }),
+      );
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    final res = await Llm.ask(_settings(server.port), const [], '做卡片', '');
+    expect(requests, 12);
+    expect(res.cards, hasLength(12));
+  });
+
+  test('讲题入口把调用方 temperature 透传给模型请求', () async {
+    double? gotTemp;
+    final server = await _serve((req) async {
+      final body = await utf8.decoder.bind(req).join();
+      final payload = jsonDecode(body) as Map;
+      gotTemp = (payload['temperature'] as num?)?.toDouble();
+      req.response.headers.set(
+        'content-type',
+        'text/event-stream; charset=utf-8',
+      );
+      req.response.write(
+        _sse({
+          'choices': [
+            {'delta': {'content': '好的'}},
+          ],
+        }),
+      );
+      req.response.write(
+        _sse({
+          'choices': [
+            {'delta': {}, 'finish_reason': 'stop'},
+          ],
+        }),
+      );
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    await Llm.tutor(_settings(server.port), const [], const [], '这题怎么做');
+    expect(gotTemp, 0.4);
+  });
+
+  test('render_plot 与 render_card 同轮出现时，工具结果回填并继续生成后续讲解', () async {
+    var requests = 0;
+    String? secondBody;
+    final server = await _serve((req) async {
+      requests++;
+      final body = await utf8.decoder.bind(req).join();
+      if (requests == 2) secondBody = body;
+      req.response.headers.set(
+        'content-type',
+        'text/event-stream; charset=utf-8',
+      );
+      if (requests == 1) {
+        final plotArgs = jsonEncode({
+          'title': 'y=x^2',
+          'curves': [
+            {'expr': 'x^2', 'label': 'y'},
+          ],
+          'xmin': -2,
+          'xmax': 2,
+        });
+        final cardArgs = jsonEncode({
+          'title': '提示卡',
+          'url': 'https://example.com',
+        });
+        req.response.write(_sse(_toolChunk('render_plot', plotArgs, index: 0)));
+        req.response.write(
+          _sse(_toolChunk('render_card', cardArgs, index: 1)),
+        );
+        req.response.write(
+          _sse({
+            'choices': [
+              {'delta': {}, 'finish_reason': 'tool_calls'},
+            ],
+          }),
+        );
+      } else {
+        req.response.write(
+          _sse({
+            'choices': [
+              {'delta': {'content': '图像是开口向上的抛物线。'}},
+            ],
+          }),
+        );
+        req.response.write(
+          _sse({
+            'choices': [
+              {'delta': {}, 'finish_reason': 'stop'},
+            ],
+          }),
+        );
+      }
+      req.response.write('data: [DONE]\n\n');
+      await req.response.close();
+    });
+    addTearDown(server.close);
+
+    final res = await Llm.ask(_settings(server.port), const [], '画 y=x^2', '');
+    expect(requests, 2);
+    expect(res.plot, isNotNull);
+    expect(res.cards, hasLength(1));
+    expect(res.text, contains('抛物线'));
+    // 第二轮请求应带回本轮两个工具的 tool 结果
+    final payload = jsonDecode(secondBody!) as Map;
+    final msgs = (payload['messages'] as List).cast<Map>();
+    final toolMsgs = msgs.where((m) => m['role'] == 'tool').toList();
+    expect(toolMsgs, hasLength(2));
+    expect(
+      toolMsgs.map((m) => m['tool_call_id']).toSet(),
+      {'call_0', 'call_1'},
+    );
+  });
 }

@@ -7,6 +7,79 @@ import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/widgets.dart';
 
 void main() {
+  test('扫码结果分类与 Wi-Fi / 名片解析', () {
+    expect(classifyScan('https://example.com'), ScanKind.link);
+    expect(classifyScan('WIFI:T:WPA;S:MyNet;P:pass123;;'), ScanKind.wifi);
+    expect(
+      classifyScan('MECARD:N:张三;TEL:13800000000;EMAIL:a@b.com;;'),
+      ScanKind.contact,
+    );
+    expect(classifyScan('一段普通文字'), ScanKind.text);
+    expect(classifyScan(''), ScanKind.text);
+
+    expect(scanKindLabel(ScanKind.link), '网址链接');
+    expect(scanKindLabel(ScanKind.wifi), 'Wi-Fi 网络');
+    expect(scanKindLabel(ScanKind.contact), '名片信息');
+    expect(scanKindLabel(ScanKind.text), '文本内容');
+
+    final wifi = parseScanWifi('WIFI:T:WPA;S:MyNet;P:pa\\;ss;;');
+    expect(wifi, isNotNull);
+    expect(wifi!['S'], 'MyNet');
+    expect(wifi['T'], 'WPA');
+    expect(wifi['P'], 'pa;ss');
+
+    expect(parseScanWifi('not wifi'), isNull);
+    expect(parseScanWifi('WIFI:'), isNull);
+
+    final contact = parseScanContact('MECARD:N:李四;TEL:13900000000;ORG:拾学;;');
+    expect(contact, isNotNull);
+    expect(contact!['N'], '李四');
+    expect(contact['TEL'], '13900000000');
+    expect(contact['ORG'], '拾学');
+    expect(parseScanContact('plain'), isNull);
+  });
+
+  test('取景框居中正方形，边长受屏宽/屏高双重约束', () {
+    final r1 = scanFrameRect(const Size(390, 844));
+    expect(r1.width, closeTo(390 * 0.66, 0.01));
+    expect(r1.height, closeTo(390 * 0.66, 0.01));
+    expect(r1.center.dx, closeTo(195, 0.01));
+    expect(r1.center.dy, closeTo(422, 0.01));
+
+    final r2 = scanFrameRect(const Size(844, 390));
+    expect(r2.width, closeTo(390 * 0.62, 0.01));
+    expect(r2.width, closeTo(r2.height, 0.01));
+  });
+
+  test('扫码历史：去重置顶、限制上限、点选与删除', () {
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.onScanDetect('A');
+    app.onScanDetect('B');
+    app.onScanDetect('A');
+    expect(app.scanHistoryItems, ['A', 'B']);
+
+    app.onScanDetect('A');
+    expect(app.scanHistoryItems, ['A', 'B']);
+
+    for (var i = 0; i < 20; i++) {
+      app.onScanDetect('item-$i');
+    }
+    expect(app.scanHistoryItems.length, 12);
+    expect(app.scanHistoryItems.first, 'item-19');
+
+    app.pickScanHistory('B');
+    expect(app.scanRaw, 'B');
+
+    app.removeScanHistory('B');
+    expect(app.scanHistoryItems.contains('B'), isFalse);
+
+    app.clearScan();
+    expect(app.scanRaw, '');
+    app.onScanDetect('B');
+    expect(app.scanRaw, 'B');
+  });
+
   Future<AppState> boot(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2.0;
@@ -118,5 +191,72 @@ void main() {
     expect(app.scanRaw, '');
 
     app.dispose();
+  });
+
+  testWidgets('扫码结果面板：显示类型标签；Wi-Fi 二维码展示网络名与密码', (WidgetTester tester) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.onScanDetect('WIFI:T:WPA;S:MyNet;P:secret;;');
+
+    await tester.pumpWidget(MaterialApp(
+      home: AppScope(
+        app: app,
+        child: Scaffold(body: Stack(children: [ScanResultPanel(app)])),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.byKey(const ValueKey('scan-result-kind')), findsOneWidget);
+    expect(find.text('Wi-Fi 网络'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-wifi-ssid')), findsOneWidget);
+    expect(find.text('MyNet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-wifi-pass')), findsOneWidget);
+    expect(find.text('密码：secret'), findsOneWidget);
+    expect(find.text('复制 Wi-Fi'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-to-ask')), findsOneWidget);
+
+    // 点击遮罩空白处收起结果（重建由 AppScope 通知驱动）
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    expect(app.scanRaw, '');
+    // 无结果时面板让出画面
+    expect(find.byKey(const ValueKey('scan-result-card')), findsNothing);
+  });
+
+  testWidgets('扫码结果面板：名片类型展示姓名电话', (WidgetTester tester) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.onScanDetect('MECARD:N:王五;TEL:13512345678;;');
+
+    await tester.pumpWidget(MaterialApp(
+      home: AppScope(
+        app: app,
+        child: Scaffold(body: Stack(children: [ScanResultPanel(app)])),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('名片信息'), findsOneWidget);
+    expect(find.text('姓名：王五'), findsOneWidget);
+    expect(find.text('电话：13512345678'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-open-link')), findsNothing);
+  });
+
+  testWidgets('扫码结果面板：关闭按钮清空结果', (WidgetTester tester) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    app.onScanDetect('https://example.com/notes');
+
+    await tester.pumpWidget(MaterialApp(
+      home: AppScope(
+        app: app,
+        child: Scaffold(body: Stack(children: [ScanResultPanel(app)])),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    await tester.tap(find.byKey(const ValueKey('scan-close')));
+    await tester.pump();
+    expect(app.scanRaw, '');
   });
 }

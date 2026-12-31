@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'html_view.dart';
+import 'responsive.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -83,8 +84,9 @@ class _MoyuPageState extends State<MoyuPage> with WidgetsBindingObserver {
     _immersiveTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.app.removeListener(_onAppChanged);
-    // 退出小程序务必恢复竖屏与普通系统栏，避免把横屏状态泄漏给聊天页
-    SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]);
+    // 退出小程序解除方向锁定，让系统随传感器自由旋转；
+    // UI 按当前横竖屏自动切换（横屏平板端、竖屏手机端）。
+    resetPreferredOrientations();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // 兜底：确保 WebView 里的音频被停掉、页面被卸载
     disposeMoyuView();

@@ -16,7 +16,7 @@ void main() {
     return app;
   }
 
-  testWidgets('答疑：输入文字后无需失焦，加号实时变成发送按钮；清空后还原',
+  testWidgets('答疑：加号常驻，输入文字后发送按钮点亮；清空后置灰',
       (WidgetTester tester) async {
     final app = await boot(tester);
     app.switchTab('ask');
@@ -25,27 +25,31 @@ void main() {
 
     final addBtn = find.byKey(const ValueKey('ask-add-btn'));
     expect(addBtn, findsOneWidget);
-    expect(find.bySemanticsLabel('发送'), findsNothing);
+    final sendBtn = find.byKey(const ValueKey('ask-send-btn'));
+    expect(sendBtn, findsOneWidget);
+    GestureDetector sendTap() => tester.widget<GestureDetector>(sendBtn);
 
     final field = find.descendant(
         of: find.byType(PlainInput), matching: find.byType(TextField));
-    // 输入条文字垂直居中
+    // 大卡片输入框：多行文本顶部对齐
     expect(tester.widget<TextField>(field).textAlignVertical,
-        TextAlignVertical.center);
+        TextAlignVertical.top);
+    // 初始无内容：发送按钮置灰不可点
+    expect(sendTap().onTap, isNull);
 
     await tester.enterText(field, '你好');
     await tester.pump(const Duration(milliseconds: 100));
 
-    // 关键：全程没有点击空白处触发失焦，按钮也必须实时切换
-    expect(addBtn, findsNothing);
-    expect(find.bySemanticsLabel('发送'), findsOneWidget);
+    // 关键：全程没有点击空白处触发失焦，按钮也必须实时点亮
+    expect(addBtn, findsOneWidget);
+    expect(sendTap().onTap, isNotNull);
     expect(app.ask.input, '你好');
 
-    // 清空文字后恢复加号
+    // 清空文字后发送按钮恢复置灰
     await tester.enterText(field, '');
     await tester.pump(const Duration(milliseconds: 100));
     expect(addBtn, findsOneWidget);
-    expect(find.bySemanticsLabel('发送'), findsNothing);
+    expect(sendTap().onTap, isNull);
 
     app.dispose();
   });

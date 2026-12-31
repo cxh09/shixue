@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/models.dart';
 import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/tabs/daily.dart';
+import 'package:shixue_ai/tabs/mine.dart';
 import 'package:shixue_ai/theme.dart';
 import 'package:shixue_ai/widgets.dart';
 
@@ -32,7 +34,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
   }
 
-  testWidgets('外观模式：底部选择面板有收起/确认按钮，选浅色后点确认才生效',
+  testWidgets('外观选项页：显示模式、字体大小、内置字体在同一页，选中即生效',
       (WidgetTester tester) async {
     final app = await boot(tester);
     C.setDark(true);
@@ -43,132 +45,102 @@ void main() {
     app.switchTab('mine');
     await tester.pump(const Duration(milliseconds: 420));
 
-    // 点击前不会切换：仍是深色
-    expect(app.isDark, isTrue);
-    await tester.tap(find.text('外观模式'));
+    // 点击「外观选项」进入独立页，三项设置同页可见
+    await tester.tap(find.text('外观选项'));
     await settle(tester);
+    expect(app.sheet, 'appearance');
+    expect(find.text('显示模式'), findsOneWidget);
+    expect(find.text('字体大小'), findsOneWidget);
+    expect(find.text('软件内置字体'), findsOneWidget);
+    expect(find.byKey(const ValueKey('appearance-theme-dark')), findsOneWidget);
+    expect(find.byKey(const ValueKey('appearance-theme-light')), findsOneWidget);
+    expect(find.byKey(const ValueKey('appearance-theme-system')), findsOneWidget);
+    expect(find.byKey(const ValueKey('font-scale-switch')), findsOneWidget);
+    expect(find.byKey(const ValueKey('builtin-font-switch')), findsOneWidget);
 
-    // 弹出的是底部选择面板（含分段按钮条），左上角收起、右上角确认，不显示副标题
-    expect(find.byType(ButtonStrip), findsOneWidget);
-    expect(find.text('选择界面明暗外观，可跟随系统'), findsNothing);
-    expect(find.byKey(const ValueKey('choice-sheet-close')), findsOneWidget);
-    expect(find.byKey(const ValueKey('choice-sheet-confirm')), findsOneWidget);
-    expect(app.isDark, isTrue);
-
-    // 点选只切换高亮块，面板保持打开，主题不生效
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '浅色' && w.style?.fontSize == 14));
+    // 显示模式：点浅色即时生效，无需确认，页面不关闭
+    await tester.tap(find.byKey(const ValueKey('appearance-theme-light')));
     await settle(tester);
-    expect(find.byType(ButtonStrip), findsOneWidget);
-    expect(app.isDark, isTrue);
-
-    // 点右上角确认后才关闭面板并应用主题
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await settle(tester);
-    expect(find.byType(ButtonStrip), findsNothing);
     expect(app.isDark, isFalse);
     expect(app.settings.theme, 'light');
+    expect(app.sheet, 'appearance');
 
-    // 再打开，改选深色后点左上角收起：关闭面板但不应用修改
-    await tester.tap(find.text('外观模式'));
+    // 跟随系统
+    await tester.tap(find.byKey(const ValueKey('appearance-theme-system')));
     await settle(tester);
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '深色' && w.style?.fontSize == 14));
-    await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-close')));
-    await settle(tester);
-    expect(find.byType(ButtonStrip), findsNothing);
-    expect(app.settings.theme, 'light');
-    expect(app.isDark, isFalse);
-
-    app.dispose();
-  });
-
-  testWidgets('外观模式面板：切换选项时预览样式实时变化，确认前不应用',
-      (WidgetTester tester) async {
-    final app = await boot(tester);
-    C.setDark(true);
-    app.settings.theme = 'dark';
-    app.touch();
-    await settle(tester);
-    app.switchTab('mine');
-    await tester.pump(const Duration(milliseconds: 420));
-
-    await tester.tap(find.text('外观模式'));
-    await settle(tester);
-
-    Color previewBg() {
-      final box = tester.widget<Container>(find.byKey(const ValueKey('theme-preview')));
-      return (box.decoration as BoxDecoration).color!;
-    }
-
-    // 初始选中深色：预览为深色背景
-    expect(find.byKey(const ValueKey('theme-preview')), findsOneWidget);
-    expect(previewBg(), const Color(0xFF111112));
-
-    // 点选浅色：预览立即切为浅色，但主题尚未应用
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '浅色' && w.style?.fontSize == 14));
-    await settle(tester);
-    expect(previewBg(), const Color(0xFFF2F2F5));
-    expect(app.isDark, isTrue);
-
-    // 点选深色：预览切回深色
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '深色' && w.style?.fontSize == 14));
-    await settle(tester);
-    expect(previewBg(), const Color(0xFF111112));
-
-    // 点选跟随系统：测试环境系统为浅色，预览显示浅色
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '跟随系统' && w.style?.fontSize == 14));
-    await settle(tester);
-    expect(previewBg(), const Color(0xFFF2F2F5));
-    expect(app.isDark, isTrue);
-
-    // 确认后才应用
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
-    await settle(tester);
-    expect(find.byType(ButtonStrip), findsNothing);
     expect(app.settings.theme, 'system');
 
+    // 字体大小：点「大」即时生效并持久化档位
+    final strip = find.byKey(const ValueKey('font-scale-switch'));
+    await tester.ensureVisible(strip);
+    await tester.pump();
+    await tester.tap(find.descendant(of: strip, matching: find.text('大')));
+    await settle(tester);
+    expect(app.settings.fontScale, 1.2);
+    expect(find.text('当前：大'), findsOneWidget);
+
     app.dispose();
   });
 
-  testWidgets('每日页：顶部固定分段控件居中展示并直接切换「推荐 / 薄弱点」',
+  testWidgets('字体大小：切换档位会改变全局文字缩放，异常值吸附到最近档位',
+      (WidgetTester tester) async {
+    final app = await boot(tester);
+    await settle(tester);
+    double scale() {
+      final ctx = tester.element(find.byType(MineTab, skipOffstage: false));
+      return MediaQuery.of(ctx).textScaler.scale(1);
+    }
+
+    expect(scale(), closeTo(1.1, 0.001));
+
+    app.setFontScale(1.35);
+    await settle(tester);
+    expect(app.settings.fontScale, 1.35);
+    expect(scale(), closeTo(1.35, 0.001));
+
+    // 仅接受约定档位：0.95 吸附到 1.0，9 吸附到 1.35
+    app.setFontScale(0.95);
+    expect(app.settings.fontScale, 1.0);
+    app.setFontScale(9);
+    expect(app.settings.fontScale, 1.35);
+
+    app.dispose();
+  });
+
+  test('字号设置随备份 JSON 往返保存，旧数据缺省为标准 1.1', () {
+    expect(Settings().fontScale, 1.1);
+    expect(Settings.fromJson({}).fontScale, 1.1);
+    final saved = Settings.fromJson((Settings()..fontScale = 1.35).toJson());
+    expect(saved.fontScale, 1.35);
+  });
+
+  testWidgets('记忆入口移到「我的」页：进入独立记忆页，每日页不再有推荐/记忆分段',
       (WidgetTester tester) async {
     final app = await boot(tester);
     app.switchTab('home');
     await tester.pump(const Duration(milliseconds: 420));
-    expect(app.dailySub, 'rec');
-
-    // 分段控件固定宽度 168，水平居中；顶部已无「拾学 AI」入口按钮
-    final sw = find.byKey(const ValueKey('daily-sub-switch'));
-    expect(tester.getSize(sw).width, 168);
-    expect(tester.getCenter(sw).dx, closeTo(195, 0.5));
+    expect(find.byKey(const ValueKey('daily-sub-switch')), findsNothing);
+    expect(
+        find.descendant(of: find.byType(DailyTab), matching: find.text('每日')),
+        findsOneWidget);
     expect(
         find.descendant(of: find.byType(DailyTab), matching: find.text('拾学 AI')),
         findsNothing);
 
-    // 直接点击切换，不再弹出选择面板
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '推荐' && w.style?.fontSize == 14));
+    app.switchTab('mine');
     await settle(tester);
+    final entry = find.byKey(const ValueKey('memory-entry-row'));
+    expect(entry, findsOneWidget);
+    await tester.tap(entry);
+    await settle(tester);
+    expect(app.sheet, 'memory');
+    expect(find.text('个人描述'), findsOneWidget);
+    expect(find.text('薄弱点信息'), findsOneWidget);
     expect(find.byType(ButtonStrip), findsNothing);
-    expect(app.dailySub, 'rec');
 
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '薄弱点' && w.style?.fontSize == 14));
+    app.goBack();
     await settle(tester);
-    expect(find.byType(ButtonStrip), findsNothing);
-    expect(app.dailySub, 'weak');
-
-    // 再点回「推荐」
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '推荐' && w.style?.fontSize == 14));
-    await settle(tester);
-    expect(app.dailySub, 'rec');
-    expect(tester.getSize(sw).width, 168);
+    expect(app.sheet, '');
     expect(tester.takeException(), isNull);
 
     app.dispose();

@@ -24,9 +24,13 @@ class AppsTab extends StatelessWidget {
           const SimpleHead('应用'),
           Expanded(
             child: ListView(
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                20 + BottomBarSpace.of(context),
+              ),
               children: [
                 _section('批改', '上传题目与作答，获取分数、错因与讲题'),
                 _entry(
@@ -50,7 +54,9 @@ class AppsTab extends StatelessWidget {
                 if (favs.isEmpty)
                   Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 22),
+                      horizontal: 14,
+                      vertical: 22,
+                    ),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: C.fill,
@@ -84,7 +90,10 @@ class AppsTab extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(title, style: ts(15, w: FontWeight.w700, color: C.strong)),
+          Text(
+            title,
+            style: ts(15, w: FontWeight.w700, color: C.strong),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -136,7 +145,10 @@ class AppsTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: ts(15.5, w: FontWeight.w600, color: C.text)),
+                Text(
+                  title,
+                  style: ts(15.5, w: FontWeight.w600, color: C.text),
+                ),
                 const SizedBox(height: 3),
                 Text(sub, style: ts(12, color: C.text2)),
               ],
@@ -164,8 +176,8 @@ class AppsTab extends StatelessWidget {
             Expanded(
               child: RippleTap(
                 key: ValueKey('app-fav-run-${f.id}'),
-                onTap: () => showHtmlRunner(context, f.html,
-                    title: f.title, app: app),
+                onTap: () =>
+                    showHtmlRunner(context, f.html, title: f.title, app: app),
                 borderRadius: BorderRadius.circular(12),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
@@ -182,8 +194,11 @@ class AppsTab extends StatelessWidget {
                           colors: [Color(0xFF14D7A1), Color(0xFF079E78)],
                         ),
                       ),
-                      child: const Icon(LucideIcons.globe,
-                          size: 17, color: Colors.white),
+                      child: const Icon(
+                        LucideIcons.globe,
+                        size: 17,
+                        color: Colors.white,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(

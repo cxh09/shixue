@@ -186,13 +186,9 @@ void main() {
     expect(res.htmlTitle, '受力演示');
     expect(res.html, contains('<div id="app">hi</div>'));
     expect(res.html, isNot(contains('\\n')));
-    // 流式过程中已实时回调部分 HTML
-    expect(
-      htmlUpdates.any(
-        (h) => h.contains('<div id="') && !h.contains('</script>'),
-      ),
-      isTrue,
-    );
+    // 展示回调在参数完整后触发一次，拿到的是完整 HTML（不再用半截参数预览）
+    expect(htmlUpdates, hasLength(1));
+    expect(htmlUpdates.single, contains('<div id="app">hi</div>'));
 
     final body = bodies.single;
     final tools = body['tools'] as List;
@@ -430,7 +426,6 @@ void main() {
     final app = AppState();
     await app.init();
     app.settings
-      ..mode = 'llm'
       ..llmBaseUrl = 'http://127.0.0.1:${server.port}/v1'
       ..llmKey = 'sk-test'
       ..llmModel = 'deepseek-chat'

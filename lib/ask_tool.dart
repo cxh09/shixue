@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'safe_log.dart';
 import 'html_tool.dart';
 import 'models.dart';
 
@@ -130,7 +131,7 @@ class AskUserArgs {
         final m = _isMulti(j, false);
         return AskUserArgs(q, opts, multi: m);
       }
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     // 流式片段：字符串可能未闭合，逐个读取已生成的问题与选项
     final q = (readJsonStringField(src, 'question') ?? '').trim();
     final opts = <String>[];

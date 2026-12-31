@@ -13,7 +13,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('小程序改为在线访问：直接加载 yy2g.cxhhh.cn，不再内置离线资源', () async {
-    expect(kMoyuUrl, 'https://yy2g.cxhhh.cn/');
+    expect(kMoyuUrl, 'https://yy2g.cxhhh.cn/play/');
     final yaml = await File('pubspec.yaml').readAsString();
     expect(yaml, isNot(contains('assets/moyu/')), reason: '离线资源不应再打包进 APK');
     expect(yaml, contains('assets/moyu_emblem.png'));
@@ -199,5 +199,21 @@ void main() {
     expect(app.sheet, isEmpty, reason: '退出小程序应通过 goBack 关闭 moyu 页面栈');
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 4));
+  });
+
+  test('退出小程序解除方向锁定，不再检测平板设备', () async {
+    final src = await File('lib/moyu_page.dart').readAsString();
+    expect(src, isNot(contains('SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp])')));
+    expect(src, contains('resetPreferredOrientations()'));
+    expect(src, isNot(contains('Native.cachedTablet')));
+    final resp = await File('lib/responsive.dart').readAsString();
+    expect(resp, contains('Future<void> resetPreferredOrientations()'));
+    expect(resp, contains('isLandscape => size.width > size.height'));
+    final kt = await File('android/app/src/main/kotlin/com/cxh09/shixue/MainActivity.kt').readAsString();
+    // 原生不再检测设备类型、不再锁方向，完全交由系统传感器旋转
+    expect(kt, isNot(contains('isTablet')));
+    expect(kt, isNot(contains('deviceSmallestWidthDp')));
+    expect(kt, isNot(contains('SCREEN_ORIENTATION_PORTRAIT')));
+    expect(kt, isNot(contains('SCREEN_ORIENTATION_SENSOR_LANDSCAPE')));
   });
 }

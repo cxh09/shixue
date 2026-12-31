@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter/material.dart';
@@ -85,6 +86,14 @@ Uint8List? decodeDataUrl(String dataUrl) {
     if (v != null) _dataUrlCacheBytes -= v.length;
   }
   return out;
+}
+
+/// 清除图片解码缓存（「帮助与反馈 → 清除缓存」使用），释放长会话占用的内存。
+void clearDataUrlCache() {
+  _dataUrlCache.clear();
+  _dataUrlCacheBytes = 0;
+  imageCache.clear();
+  imageCache.clearLiveImages();
 }
 
 /// 显示 dataUrl 图片：只在 dataUrl 变化时解码一次，把字节数组保存在 State 里。
@@ -309,21 +318,52 @@ class TextBtn extends StatelessWidget {
   }
 }
 
-/* 通用头部：左侧按钮 + 居中标题/副标题 + 右侧按钮 */
+/// 覆盖「状态栏 + 56px 标题栏」的渐变毛玻璃，供 MHead / SimpleHead 使用。
+/// 必须是 Stack 的直接子节点；SafeArea 会移除子树里的 MediaQuery.padding.top，
+/// 因此从 View 读取真实状态栏高度。
+class TopGlassVeil extends StatelessWidget {
+  final double height;
+
+  const TopGlassVeil({Key? key, this.height = 56}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final view = View.maybeOf(context);
+    final topPad = view != null
+        ? view.padding.top / view.devicePixelRatio
+        : 0.0;
+    return Positioned(
+      top: -topPad,
+      left: 0,
+      right: 0,
+      height: topPad + height,
+      child: IgnorePointer(
+        child: GlassVeil(
+          tint: C.dark ? C.fill : C.card,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          opacity: 0.62,
+          blur: 22,
+          steps: 8,
+        ),
+      ),
+    );
+  }
+}
+
+/* 通用头部：左侧按钮 + 居中标题（仅展示、不拦截手势）+ 右侧按钮 */
 class MHead extends StatelessWidget {
   final Widget? left;
   final String title;
   final Widget? right;
-
-  /// 传入后标题区域可点击（替代顶部「更多」入口）；不传时标题仅展示、不拦截手势。
-  final VoidCallback? onTitleTap;
+  final bool glass;
 
   const MHead({
     Key? key,
     this.left,
     required this.title,
     this.right,
-    this.onTitleTap,
+    this.glass = true,
   }) : super(key: key);
 
   @override
@@ -338,53 +378,53 @@ class MHead extends StatelessWidget {
         style: ts(18, w: FontWeight.w700, color: C.strong, h: 1.2, ls: 0.2),
       ),
     );
-    return SizedBox(
-      height: 56,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                if (left != null) left!,
-                const Spacer(),
-                if (right != null) right!,
-              ],
-            ),
-          ),
-          if (onTitleTap != null)
-            Semantics(
-              button: true,
-              label: title,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTitleTap,
-                child: label,
+    return Stack(
+      children: [
+        if (glass) const TopGlassVeil(),
+        SizedBox(
+          height: 56,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    if (left != null) left!,
+                    const Spacer(),
+                    if (right != null) right!,
+                  ],
+                ),
               ),
-            )
-          else
-            IgnorePointer(child: label),
-        ],
-      ),
+              IgnorePointer(child: label),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
 class SimpleHead extends StatelessWidget {
   final String title;
-  const SimpleHead(this.title, {Key? key}) : super(key: key);
+  final bool glass;
+  const SimpleHead(this.title, {Key? key, this.glass = true}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 56,
-      child: Center(
-        child: Text(
-          title,
-          style: ts(18, w: FontWeight.w700, color: C.strong),
+    return Stack(
+      children: [
+        if (glass) const TopGlassVeil(),
+        SizedBox(
+          height: 56,
+          child: Center(
+            child: Text(
+              title,
+              style: ts(18, w: FontWeight.w700, color: C.strong),
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -521,7 +561,7 @@ class BadgeTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     final green = tone == 'green';
     return Container(
       height: 24,
@@ -547,6 +587,119 @@ class BadgeTag extends StatelessWidget {
 }
 
 /* 主按钮（绿色胶囊） */
+/// 圆形头像：有图片时显示裁剪后的图片，否则显示姓名首字；可叠加载态。
+/// 「我的」资料卡、抽屉底部用户条与「个人资料」页共用。
+class ProfileAvatar extends StatelessWidget {
+  final String avatar;
+  final String initial;
+  final double size;
+  final bool busy;
+  final VoidCallback? onTap;
+
+  const ProfileAvatar({
+    Key? key,
+    required this.avatar,
+    required this.initial,
+    required this.size,
+    this.busy = false,
+    this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppScope.read(context).accent;
+    final bytes = _decodeAvatar(avatar);
+    // 图片铺满整个圆形并由 ClipOval 裁剪，外层不再叠加主题色底，
+    // 避免图片边缘/透明处露出背景色块；仅无头像显示首字时才用主题色圆底
+    final child = SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipOval(
+            child: bytes != null
+                ? Image.memory(
+                    bytes,
+                    width: size,
+                    height: size,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    cacheWidth:
+                        (size *
+                                (MediaQuery.maybeDevicePixelRatioOf(context) ??
+                                    2.0))
+                            .round()
+                            .clamp(1, 512),
+                    errorBuilder: (_, __, ___) =>
+                        ColoredBox(color: accent.hex, child: _initialText()),
+                  )
+                : ColoredBox(color: accent.hex, child: _initialText()),
+          ),
+          if (busy)
+            ClipOval(
+              child: ColoredBox(
+                color: const Color(0x66000000),
+                child: const Center(
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation(Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: C.line, width: 2),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null && !busy) return child;
+    return Semantics(
+      button: true,
+      label: '更换头像',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: busy ? null : onTap,
+        child: child,
+      ),
+    );
+  }
+
+  Widget _initialText() => Center(
+    child: Text(
+      initial,
+      style: ts(
+        size * 0.42,
+        w: FontWeight.w700,
+        color: Colors.white,
+      ).copyWith(fontFamily: 'serif'),
+    ),
+  );
+}
+
+/// 把头像 data URL 解成字节交给 Image.memory 渲染；非法数据返回 null。
+Uint8List? _decodeAvatar(String dataUrl) {
+  final raw = dataUrl.trim();
+  if (raw.isEmpty) return null;
+  try {
+    final comma = raw.indexOf(',');
+    final payload = comma >= 0 ? raw.substring(comma + 1) : raw;
+    return base64Decode(payload);
+  } catch (_) {
+    return null;
+  }
+}
+
 class CtaBtn extends StatelessWidget {
   final String text;
   final VoidCallback? onTap;
@@ -563,7 +716,7 @@ class CtaBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     final child = Container(
       height: ghost ? 40 : 50,
       alignment: Alignment.center,
@@ -838,7 +991,7 @@ Future<bool> showAppConfirm(
   bool danger = true,
 }) async {
   // AppScope 位于 MaterialApp 的 home 内部，弹窗路由拿不到它，先在这里取主题色
-  final accent = AppScope.of(context).accent;
+  final accent = AppScope.read(context).accent;
   final r = await trackModalRoute(
     Navigator.of(context),
     showGeneralDialog<bool>(
@@ -962,7 +1115,7 @@ Future<String?> showChoiceSheet(
   required String value,
   IconData? Function(String)? iconOf,
 }) {
-  final wide = AppLayout.of(context).isTablet;
+  final wide = AppLayout.of(context).isLandscape;
   return trackModalRoute(
     Navigator.of(context),
     showModalBottomSheet<String>(
@@ -1421,7 +1574,7 @@ class _PlainInputState extends State<PlainInput> {
       onSubmitted: widget.onSubmitted,
       onTapOutside: (_) => _focus.unfocus(),
       textInputAction: TextInputAction.send,
-      textAlignVertical: TextAlignVertical.center,
+      textAlignVertical: TextAlignVertical.top,
       // 与 hintStyle 使用完全相同的行高：任一处带 height 都会让输入文字与占位符
       // 在 textAlignVertical.center 下垂直错位（输入文字偏上）。
       style: ts(15, color: C.text),
@@ -1446,7 +1599,7 @@ class FieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     return Padding(
       padding: const EdgeInsets.fromLTRB(2, 0, 2, 7),
       child: Row(
@@ -1496,6 +1649,73 @@ class Divider1 extends StatelessWidget {
   const Divider1({Key? key}) : super(key: key);
   @override
   Widget build(BuildContext context) => Container(height: 1, color: C.line);
+}
+
+/// 通用分区标题：标题 + 可选说明。
+/// - [sub] 紧跟标题右侧（左对齐说明，如设置页分区）
+/// - [trailing] 右对齐到容器末端（如报告卡分区的计数/提示）
+/// 两者按视觉需要择一使用，字号、内边距与颜色可按页面微调。
+class SectionTitle extends StatelessWidget {
+  final String title;
+  final String? sub;
+  final String? trailing;
+  final EdgeInsetsGeometry padding;
+  final double fontSize;
+  final double subFontSize;
+  final double trailingFontSize;
+  final Color? titleColor;
+  final Color? subColor;
+  final Color? trailingColor;
+
+  const SectionTitle(
+    this.title, {
+    Key? key,
+    this.sub,
+    this.trailing,
+    this.padding = const EdgeInsets.fromLTRB(2, 6, 2, 10),
+    this.fontSize = 14,
+    this.subFontSize = 11.5,
+    this.trailingFontSize = 11,
+    this.titleColor,
+    this.subColor,
+    this.trailingColor,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            title,
+            style: ts(
+              fontSize,
+              w: FontWeight.w700,
+              color: titleColor ?? C.strong,
+            ),
+          ),
+          if (sub != null && sub!.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                sub!,
+                style: ts(subFontSize, color: subColor ?? C.text3),
+              ),
+            ),
+          ],
+          if (trailing != null && trailing!.isNotEmpty) ...[
+            const Spacer(),
+            Text(
+              trailing!,
+              style: ts(trailingFontSize, color: trailingColor ?? C.text4),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /* 列表行 */
@@ -1635,7 +1855,7 @@ class ToggleSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     final enabled = onChanged != null;
     return Semantics(
       button: true,
@@ -1695,7 +1915,7 @@ class RadioDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -1749,7 +1969,7 @@ class ScoreRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     final ratio = fullScore <= 0
         ? 0.0
         : (score / fullScore).clamp(0.0, 1.0).toDouble();
@@ -1798,6 +2018,57 @@ class ScoreRing extends StatelessWidget {
 String fmtScoreShort(num v) =>
     v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
 
+/// 三档判定配色：全对=主题色（青绿）/ 半对=琥珀 / 全错=红
+Color verdictColorOf(String label, Color accent) {
+  if (label == '全对') return accent;
+  if (label == '半对') return C.amber;
+  return C.red;
+}
+
+/// 无评分细则时的三档判定环（全对 / 半对 / 全错），替代数字分数环
+class VerdictRing extends StatelessWidget {
+  final String label;
+  final double size;
+  const VerdictRing({Key? key, required this.label, this.size = 92})
+    : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = AppScope.read(context).accent.hex;
+    final color = verdictColorOf(label, accent);
+    final ratio = label == '全对' ? 1.0 : (label == '半对' ? 0.5 : 0.0);
+    final inner = size - 18;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          CustomPaint(
+            size: Size(size, size),
+            painter: _RingPainter(ratio, color),
+          ),
+          Container(
+            width: inner,
+            height: inner,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: C.card, shape: BoxShape.circle),
+            child: Text(
+              label,
+              style: ts(
+                size >= 80 ? 21 : 15.5,
+                w: FontWeight.w800,
+                color: color,
+                h: 1.1,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RingPainter extends CustomPainter {
   final double ratio;
   final Color color;
@@ -1844,7 +2115,7 @@ class ChipTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     final Color color;
     final Color bg;
     if (green) {
@@ -1938,7 +2209,7 @@ class PlotView extends StatelessWidget {
   Widget build(BuildContext context) {
     final spec = PlotSpec.tryParse(kind);
     if (spec == null || spec.curves.isEmpty) return const SizedBox.shrink();
-    final accent = accentColor ?? AppScope.of(context).accent.hex;
+    final accent = accentColor ?? AppScope.read(context).accent.hex;
     var xmin = fullscreen ? (viewXmin ?? spec.xmin) : spec.xmin;
     var xmax = fullscreen ? (viewXmax ?? spec.xmax) : spec.xmax;
     var ymin = fullscreen ? (viewYmin ?? spec.ymin) : spec.ymin;
@@ -2714,4 +2985,174 @@ Future<String?> showFloatingMenu(
       },
     ),
   );
+}
+
+/// 渐变毛玻璃边缘遮罩：靠近 [begin] 一侧对背后内容做高斯模糊并叠一层主题色磨砂，
+/// 向 [end] 方向模糊强度与染色强度同步平滑衰减到完全透明，
+/// 使滚动内容在屏幕顶/底边缘自然渐隐，而不是被硬生生截断。
+///
+/// 用 ShaderMask 对 BackdropFilter 的输出做 dstIn 渐变蒙版，
+/// 因此不是「整块均匀模糊 + 一层渐变纯色」，而是真正的渐变模糊。
+/// 渐变毛玻璃：把指定区域切成若干互不重叠的窄带，每条带独立做高斯模糊并配
+/// 递减的磨砂染色，形成真正可见的「模糊强度 + 灰底」由强到弱平滑衰减。
+///
+/// 注意：不能用 ShaderMask 遮罩 BackdropFilter——ShaderMask 只作用于子树绘制，
+/// 不会让背后内容的模糊渐隐，且高不透明纯色会把模糊完全盖掉。
+class GlassVeil extends StatelessWidget {
+  /// 强端（模糊最强、染色最浓），如顶部用 Alignment.topCenter
+  final AlignmentGeometry begin;
+
+  /// 弱端（完全清晰透明），如顶部用 Alignment.bottomCenter
+  final AlignmentGeometry end;
+
+  /// 磨砂染色，取略亮于页面背景的灰，让静止时也能看到柔和的磨砂层次
+  final Color tint;
+
+  /// 强端染色不透明度
+  final double opacity;
+
+  /// 强端高斯模糊半径
+  final double blur;
+
+  /// 渐变停靠点（保留以兼容既有调用）
+  final List<double> stops;
+
+  /// 分段数：越多越平滑（默认 6 段，兼顾观感与性能）
+  final int steps;
+
+  /// 可选圆角（用于包裹悬浮胶囊时）
+  final BorderRadius? borderRadius;
+
+  const GlassVeil({
+    Key? key,
+    required this.tint,
+    this.begin = Alignment.topCenter,
+    this.end = Alignment.bottomCenter,
+    this.opacity = 0.72,
+    this.blur = 18,
+    this.stops = const [0.0, 0.58, 1.0],
+    this.steps = 6,
+    this.borderRadius,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final strongAtTop =
+        begin == Alignment.topCenter ||
+        begin == Alignment.topLeft ||
+        begin == Alignment.topRight;
+    final n = steps.clamp(2, 12);
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: borderRadius ?? BorderRadius.zero,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final h = box.maxHeight;
+            if (h <= 0) return const SizedBox.shrink();
+            return Stack(
+              children: [
+                for (var i = 0; i < n; i++) ...[
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: i * h / n,
+                    bottom: (n - 1 - i) * h / n,
+                    child: Builder(
+                      builder: (_) {
+                        final p = (i + 0.5) / n;
+                        final d = strongAtTop ? p : 1 - p;
+                        final k = math.pow(1 - d, 1.3).toDouble();
+                        return ClipRect(
+                          child: BackdropFilter(
+                            filter: ImageFilter.blur(
+                              sigmaX: blur * k,
+                              sigmaY: blur * k,
+                            ),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tint.withOpacity(opacity * k),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// 悬浮胶囊的包裹式毛玻璃：同心圆角由外向内逐层增强模糊与磨砂染色，
+/// 让玻璃「包住」底部栏，而不是在屏幕底部延伸出一条灰带。
+class GlassHalo extends StatelessWidget {
+  final Color tint;
+  final double radius;
+  final double spread;
+  final double spreadTop;
+  final int steps;
+
+  const GlassHalo({
+    Key? key,
+    required this.tint,
+    this.radius = 28,
+    this.spread = 9,
+    this.spreadTop = 4,
+    this.steps = 3,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final layers = <Widget>[];
+    for (var i = 0; i < steps; i++) {
+      final t = (i + 1) / steps; // 外 → 内
+      final pad = spread * (1 - t);
+      final padTop = spreadTop * (1 - t);
+      final blur = 3.0 + 13.0 * t;
+      final alpha = 0.06 + 0.10 * t;
+      layers.add(
+        Positioned(
+          left: -pad,
+          right: -pad,
+          top: -padTop,
+          bottom: -pad,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius + pad),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: tint.withOpacity(alpha)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return IgnorePointer(
+      child: RepaintBoundary(child: Stack(children: layers)),
+    );
+  }
+}
+
+/// 底部悬浮 Tab 栏为滚动内容预留的空间。
+///
+/// 内容区铺满整屏并穿透到底栏背后，使底栏的渐变毛玻璃能真实模糊其后滚动的内容；
+/// 各主 ListView 在自身 bottom padding 上追加本值，保证滚到底时最后一项不被遮挡。
+/// 平板宽屏没有悬浮底栏，默认返回 0。
+class BottomBarSpace extends InheritedWidget {
+  final double inset;
+
+  const BottomBarSpace({Key? key, required this.inset, required Widget child})
+    : super(key: key, child: child);
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<BottomBarSpace>()?.inset ?? 0;
+
+  @override
+  bool updateShouldNotify(BottomBarSpace old) => old.inset != inset;
 }

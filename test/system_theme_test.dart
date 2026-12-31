@@ -5,7 +5,6 @@ import 'package:shixue_ai/main.dart';
 import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/theme.dart';
 import 'package:shixue_ai/store.dart';
-import 'package:shixue_ai/widgets.dart';
 
 void main() {
   testWidgets('外观面板提供跟随系统，选择后主题随平台亮度变化', (WidgetTester tester) async {
@@ -23,29 +22,21 @@ void main() {
     app.switchTab('mine');
     await tester.pump(const Duration(milliseconds: 420));
 
-    // 从「我的」页打开外观模式面板，应看到三个选项
-    await tester.tap(find.text('外观模式'));
+    // 从「我的」页进入外观选项，应看到三种显示模式
+    await tester.tap(find.text('外观选项'));
     await tester.pump(const Duration(milliseconds: 120));
     await tester.pump(const Duration(milliseconds: 350));
-    expect(find.byType(ButtonStrip), findsOneWidget);
-    expect(find.text('跟随系统'), findsWidgets);
+    expect(app.sheet, 'appearance');
+    expect(find.text('跟随系统'), findsOneWidget);
     expect(find.text('浅色'), findsOneWidget);
-    expect(find.text('深色'), findsWidgets);
+    expect(find.text('深色'), findsOneWidget);
 
-    // 选「跟随系统」后点右上角确认：面板关闭，设置生效，列表行显示该值
-    await tester.tap(
-      find.byWidgetPredicate(
-        (w) => w is Text && w.data == '跟随系统' && w.style?.fontSize == 14,
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 450));
-    await tester.tap(find.byKey(const ValueKey('choice-sheet-confirm')));
+    // 选「跟随系统」即时生效，且仍停留在外观选项页
+    await tester.tap(find.byKey(const ValueKey('appearance-theme-system')));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 450));
     expect(app.settings.theme, 'system');
-    expect(find.byType(ButtonStrip), findsNothing);
-    expect(find.text('跟随系统'), findsOneWidget);
+    expect(app.sheet, 'appearance');
 
     final dispatcher = tester.binding.platformDispatcher;
     expect(app.isDark, dispatcher.platformBrightness == Brightness.dark);

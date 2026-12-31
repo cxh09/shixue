@@ -248,7 +248,7 @@ void main() {
     expect(style.statusBarColor, Colors.transparent);
     expect(style.statusBarIconBrightness, Brightness.light);
     expect(style.statusBarBrightness, Brightness.dark);
-    expect(style.systemNavigationBarColor, const Color(0xFF0A0A0C));
+    expect(style.systemNavigationBarColor, Colors.transparent);
     expect(style.systemNavigationBarIconBrightness, Brightness.light);
 
     await tester.tap(find.byKey(const ValueKey('html-runner-close')));

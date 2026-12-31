@@ -5,6 +5,7 @@ import '../chat.dart';
 import '../engine.dart';
 import '../md.dart';
 import '../models.dart';
+import '../new_tools.dart';
 import '../image_sheet.dart';
 import '../image_viewer.dart';
 import '../drawer_swipe.dart';
@@ -396,7 +397,12 @@ class _InputViewState extends State<_InputView> {
           child: DrawerSwipeArea(
             child: ListView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                20 + BottomBarSpace.of(context),
+              ),
               children: [
                 if (widget.embedded)
                   if (app.demoMode)
@@ -602,6 +608,7 @@ class _UploadTile extends StatelessWidget {
                         child: DataImage(
                           image,
                           fit: BoxFit.cover,
+                          cacheWidth: 360,
                         ),
                       ),
                     ),
@@ -836,7 +843,12 @@ class _SingleReportView extends StatelessWidget {
           Expanded(
             child: DrawerSwipeArea(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  4,
+                  16,
+                  20 + BottomBarSpace.of(context),
+                ),
                 children: [
                   if (r.offline) DemoBanner(msg: r.offlineMsg, app: app),
                   LayoutBuilder(
@@ -848,10 +860,12 @@ class _SingleReportView extends StatelessWidget {
                             children: [
                               Row(
                                 children: [
-                                  ScoreRing(
-                                    score: r.score,
-                                    fullScore: r.fullScore,
-                                  ),
+                                  r.usesVerdict
+                                      ? VerdictRing(label: r.gradeLabel)
+                                      : ScoreRing(
+                                          score: r.score,
+                                          fullScore: r.fullScore,
+                                        ),
                                   const SizedBox(width: 16),
                                   Expanded(
                                     child: Column(
@@ -859,10 +873,10 @@ class _SingleReportView extends StatelessWidget {
                                           CrossAxisAlignment.start,
                                       children: [
                                         BadgeTag(
-                                          r.isEstimate
-                                              ? 'AI 自评 · 无评分细则'
+                                          r.usesVerdict
+                                              ? '无评分细则 · 三档判定'
                                               : '按评分细则给分',
-                                          tone: r.isEstimate
+                                          tone: r.usesVerdict
                                               ? 'amber'
                                               : 'green',
                                         ),
@@ -898,77 +912,78 @@ class _SingleReportView extends StatelessWidget {
                             ],
                           ),
                         ),
-                        CardBox(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              BlockHead('错因分析', '${r.errors.length} 处问题'),
-                              for (var i = 0; i < r.errors.length; i++)
-                                Container(
-                                  padding: EdgeInsets.only(
-                                    top: i == 0 ? 0 : 11,
-                                    bottom: i == r.errors.length - 1 ? 0 : 11,
-                                  ),
-                                  decoration: i == 0
-                                      ? null
-                                      : BoxDecoration(
-                                          border: Border(
-                                            top: BorderSide(color: C.line),
+                        if (r.errors.isNotEmpty)
+                          CardBox(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                BlockHead('错因分析', '${r.errors.length} 处问题'),
+                                for (var i = 0; i < r.errors.length; i++)
+                                  Container(
+                                    padding: EdgeInsets.only(
+                                      top: i == 0 ? 0 : 11,
+                                      bottom: i == r.errors.length - 1 ? 0 : 11,
+                                    ),
+                                    decoration: i == 0
+                                        ? null
+                                        : BoxDecoration(
+                                            border: Border(
+                                              top: BorderSide(color: C.line),
+                                            ),
+                                          ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          width: 21,
+                                          height: 21,
+                                          margin: const EdgeInsets.only(top: 2),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: C.fill2,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Text(
+                                            '${i + 1}',
+                                            style: ts(
+                                              11,
+                                              w: FontWeight.w700,
+                                              color: C.soft,
+                                            ),
                                           ),
                                         ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Container(
-                                        width: 21,
-                                        height: 21,
-                                        margin: const EdgeInsets.only(top: 2),
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(
-                                          color: C.fill2,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Text(
-                                          '${i + 1}',
-                                          style: ts(
-                                            11,
-                                            w: FontWeight.w700,
-                                            color: C.soft,
+                                        const SizedBox(width: 11),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              MdText(
+                                                r.errors[i].title,
+                                                size: 13.5,
+                                                weight: FontWeight.w600,
+                                                color: C.text,
+                                                height: 1.5,
+                                                dense: true,
+                                              ),
+                                              const SizedBox(height: 4),
+                                              MdText(
+                                                r.errors[i].detail,
+                                                size: 12.5,
+                                                color: C.text2,
+                                                height: 1.72,
+                                                dense: true,
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 11),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            MdText(
-                                              r.errors[i].title,
-                                              size: 13.5,
-                                              weight: FontWeight.w600,
-                                              color: C.text,
-                                              height: 1.5,
-                                              dense: true,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            MdText(
-                                              r.errors[i].detail,
-                                              size: 12.5,
-                                              color: C.text2,
-                                              height: 1.72,
-                                              dense: true,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
                       ];
                       final right = <Widget>[
                         CardBox(
@@ -1118,47 +1133,52 @@ class _SingleReportView extends StatelessWidget {
                             ],
                           ),
                         ),
-                        CardBox(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              BlockHead('Tips · 提分建议', null),
-                              for (var i = 0; i < r.tips.length; i++)
-                                Padding(
-                                  padding: EdgeInsets.only(
-                                    bottom: i == r.tips.length - 1 ? 0 : 9,
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 9),
-                                        child: Container(
-                                          width: 5,
-                                          height: 5,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: accent.hex.withOpacity(0.75),
+                        if (r.tips.isNotEmpty)
+                          CardBox(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                BlockHead('Tips · 提分建议', null),
+                                for (var i = 0; i < r.tips.length; i++)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom: i == r.tips.length - 1 ? 0 : 9,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 9,
+                                          ),
+                                          child: Container(
+                                            width: 5,
+                                            height: 5,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: accent.hex.withOpacity(
+                                                0.75,
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: MdText(
-                                          r.tips[i],
-                                          size: 13,
-                                          color: C.soft,
-                                          height: 1.72,
-                                          dense: true,
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: MdText(
+                                            r.tips[i],
+                                            size: 13,
+                                            color: C.soft,
+                                            height: 1.72,
+                                            dense: true,
+                                          ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
-                                ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
                       ];
                       if (box.maxWidth < 860) {
                         return Column(
@@ -1186,9 +1206,7 @@ class _SingleReportView extends StatelessWidget {
                       );
                     },
                   ),
-                  if (r.cards.isNotEmpty ||
-                      r.plot != null ||
-                      r.html.isNotEmpty)
+                  if (r.cards.isNotEmpty || r.plot != null || r.html.isNotEmpty)
                     _ReportVisuals(r.cards, r.plot, r.html, r.htmlTitle),
                 ],
               ),
@@ -1281,7 +1299,12 @@ class _ExamReportView extends StatelessWidget {
           Expanded(
             child: DrawerSwipeArea(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  4,
+                  16,
+                  20 + BottomBarSpace.of(context),
+                ),
                 children: [
                   if (r.offline) DemoBanner(msg: r.offlineMsg, app: app),
                   LayoutBuilder(
@@ -1531,9 +1554,7 @@ class _ExamReportView extends StatelessWidget {
                       );
                     },
                   ),
-                  if (r.cards.isNotEmpty ||
-                      r.plot != null ||
-                      r.html.isNotEmpty)
+                  if (r.cards.isNotEmpty || r.plot != null || r.html.isNotEmpty)
                     _ReportVisuals(r.cards, r.plot, r.html, r.htmlTitle),
                 ],
               ),
@@ -1781,7 +1802,12 @@ class _TutorViewState extends State<_TutorView> {
                 controller: _scroll,
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  6,
+                  16,
+                  14 + BottomBarSpace.of(context),
+                ),
                 children: [
                   for (var i = 0; i < chat.length; i++) _buildMsg(app, i),
                   if (sum != null) _summaryCard(app, sum),
@@ -1794,7 +1820,12 @@ class _TutorViewState extends State<_TutorView> {
             height: 46,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                6 + BottomBarSpace.of(context),
+              ),
               itemCount: kQuickAsks.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, i) => Semantics(
@@ -1926,7 +1957,7 @@ class _TutorViewState extends State<_TutorView> {
                   () => app.setMsgFeedback(m, 'down'),
                   on: m.feedback == 'down',
                 ),
-              ]),
+              ], trailing: MsgCostChip(m)),
           ],
         ),
       );
@@ -2003,9 +2034,13 @@ class _ReportVisuals extends StatelessWidget {
   final String? plot;
   final String html;
   final String htmlTitle;
-  const _ReportVisuals(this.cards, this.plot, this.html, this.htmlTitle,
-      {Key? key})
-      : super(key: key);
+  const _ReportVisuals(
+    this.cards,
+    this.plot,
+    this.html,
+    this.htmlTitle, {
+    Key? key,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -2022,6 +2057,7 @@ class _ReportVisuals extends StatelessWidget {
     );
   }
 }
+
 /// 报告页底部「举一反三」次要按钮：点击后按需生成相似题
 class _SimilarCta extends StatelessWidget {
   final bool busy;

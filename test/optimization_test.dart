@@ -111,16 +111,15 @@ void main() {
     app.dispose();
   });
 
-  test('能力门控：Dify 下整卷/讲题返回 llmOnly，单题可配置', () async {
+  test('能力门控：未配置 API 时各入口返回 setup，配置后可用', () async {
     final app = await _freshApp();
-    app.settings.mode = 'dify';
-    app.settings.workflowKey = 'app-test';
-    expect(app.capability('single'), 'noImage');
-    expect(app.capability('exam'), 'llmOnly');
-    expect(app.capability('tutor'), 'llmOnly');
-    app.settings.mode = 'llm';
+    expect(app.capability('single'), 'setup');
+    expect(app.capability('exam'), 'setup');
+    expect(app.capability('tutor'), 'setup');
     app.settings.llmKey = 'sk-test';
+    expect(app.capability('single'), 'ok');
     expect(app.capability('exam'), 'ok');
+    expect(app.capability('tutor'), 'ok');
     app.dispose();
   });
 

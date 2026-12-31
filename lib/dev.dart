@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'safe_log.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -7,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'models.dart';
+import 'new_tools.dart';
 import 'perf.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -136,7 +138,7 @@ IntegratedResponse integrateResponseText(String raw) {
       dynamic j;
       try {
         j = jsonDecode(t);
-      } catch (_) {}
+      } catch (e) { logIgnored(e); }
       if (j != null) {
         absorb(j);
         chunks = 1;
@@ -333,6 +335,37 @@ class DevSheet extends StatelessWidget {
                     value: app.demoMode ? 'on' : 'off',
                   );
                   if (v != null) app.setDemoMode(v == 'on');
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              ListRow(
+                key: const ValueKey('dev-pc-mode-row'),
+                icon: LucideIcons.monitorSmartphone,
+                title: '电脑模式',
+                value: app.pcActive ? '已开启' : '已关闭',
+                valueColor: app.pcActive ? app.accent.soft : null,
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                ripple: true,
+                onTap: () async {
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '电脑模式',
+                    subtitle:
+                        '开启后不识别设备信息：拍照 / 相册 / 文档走本地选择，另提供「手机联动」扫码入口（同 WiFi），侧边栏出现「手机联动」入口，设备能力表按电脑端展示；关闭后恢复手机端行为。设置会保留',
+                    options: const [
+                      MapEntry('关闭', 'off'),
+                      MapEntry('开启', 'on'),
+                    ],
+                    value: app.pcActive ? 'on' : 'off',
+                  );
+                  if (v != null) app.setPcMode(v == 'on');
                 },
               ),
               const Padding(
@@ -828,9 +861,19 @@ class _DevLogDetailSheetState extends State<DevLogDetailSheet> {
   }
 }
 
-class DevMessageSheet extends StatelessWidget {
+class DevMessageSheet extends StatefulWidget {
   final AppState app;
   const DevMessageSheet(this.app, {Key? key}) : super(key: key);
+
+  @override
+  State<DevMessageSheet> createState() => _DevMessageSheetState();
+}
+
+class _DevMessageSheetState extends State<DevMessageSheet> {
+  /// 响应数据展示方式：merged=整合内容（默认），raw=原始数据（完整、不截断）
+  String _responseView = 'merged';
+
+  AppState get app => widget.app;
 
   @override
   Widget build(BuildContext context) {
@@ -869,6 +912,23 @@ class DevMessageSheet extends StatelessWidget {
                 '角色：${m.role} · 字数：${m.text.length} · 图片：${m.image.isEmpty ? '无' : '有'}',
                 style: ts(11.5, color: C.text2),
               ),
+              if (m.hasTokens) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Tokens：输入 ${m.tokPrompt} · 输出 ${m.tokCompletion}'
+                  '${m.tokReasoning > 0 ? ' · 思考 ${m.tokReasoning}' : ''}'
+                  ' · 估算 ${app.estimateCostText(m)}',
+                  key: const ValueKey('dev-msg-tokens'),
+                  style: ts(11.5, color: C.text2),
+                ),
+              ],
+              if (m.toolEvents.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '工具调用：${m.toolEvents.map((e) => e.name).join('、')}',
+                  style: ts(11.5, color: C.text2),
+                ),
+              ],
               if (m.note.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text('附注：${m.note}', style: ts(11.5, color: C.amberSoft)),
@@ -878,12 +938,20 @@ class DevMessageSheet extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         if (linked != null) ...[
-          Text(
-            '这条回复对应的请求',
-            style: ts(13, w: FontWeight.w700, color: C.text),
+          Row(
+            children: [
+              Text(
+                '这条回复对应的请求',
+                style: ts(13, w: FontWeight.w700, color: C.text),
+              ),
+              const Spacer(),
+              _viewToggle(),
+            ],
           ),
           const SizedBox(height: 8),
           _logCard(linked),
+          if (_responseView == 'merged' || linked.response.isNotEmpty)
+            _responsePreview(linked),
         ] else ...[
           Text(
             '该回复未关联本次启动后的请求日志（示例回复或历史记录）。以下为最近请求：',
@@ -895,6 +963,11 @@ class DevMessageSheet extends StatelessWidget {
           else
             for (final l in recent) ...[_logCard(l), const SizedBox(height: 8)],
         ],
+        if (m.toolEvents.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          ToolEventsCard(m),
+          const SizedBox(height: 12),
+        ],
         const SizedBox(height: 6),
         CtaBtn(
           '复制消息文本',
@@ -902,6 +975,99 @@ class DevMessageSheet extends StatelessWidget {
           onTap: () => app.copyText(m.text, '已复制消息'),
         ),
       ],
+    );
+  }
+
+  Widget _viewToggle() {
+    final merged = _responseView == 'merged';
+    return GestureDetector(
+      key: const ValueKey('dev-msg-response-view'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _responseView = merged ? 'raw' : 'merged'),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            merged ? '整合内容' : '完整响应',
+            style: ts(11.5, w: FontWeight.w600, color: app.accent.soft),
+          ),
+          const SizedBox(width: 2),
+          Icon(LucideIcons.chevronsUpDown, size: 12, color: app.accent.soft),
+        ],
+      ),
+    );
+  }
+
+  /// 响应内容：整合内容（思考/回答完整拼接，不截断）或完整原始响应
+  Widget _responsePreview(LlmLog l) {
+    final raw = l.response;
+    final parsed = integrateResponseText(raw);
+    final merged = _responseView == 'merged' && parsed.hasContent;
+    final Widget body;
+    if (merged) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (parsed.reasoning.trim().isNotEmpty) ...[
+            Text('思考过程（完整）', style: ts(11, w: FontWeight.w700, color: C.text3)),
+            const SizedBox(height: 4),
+            SelectableText(
+              parsed.reasoning.trim(),
+              key: const ValueKey('dev-msg-reasoning'),
+              style: ts(11, color: C.text2, h: 1.6),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (parsed.answer.trim().isNotEmpty) ...[
+            Text('回答内容（完整）', style: ts(11, w: FontWeight.w700, color: C.text3)),
+            const SizedBox(height: 4),
+            SelectableText(
+              parsed.answer.trim(),
+              key: const ValueKey('dev-msg-answer'),
+              style: ts(11.5, color: C.body, h: 1.65),
+            ),
+          ],
+          if (parsed.error.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SelectableText('错误：${parsed.error}', style: ts(11.5, color: C.red, h: 1.5)),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text('由 ${parsed.chunks} 个数据块整合', style: ts(10.5, color: C.text3)),
+              const Spacer(),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => app.copyText(parsed.fullText, '已复制'),
+                child: Text(
+                  '复制整合内容',
+                  style: ts(11, w: FontWeight.w600, color: app.accent.soft),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    } else {
+      body = SelectableText(
+        raw.isEmpty ? (l.error.isEmpty ? '（空）' : l.error) : raw,
+        key: const ValueKey('dev-msg-raw'),
+        style: ts(11, color: C.body, h: 1.6).copyWith(fontFamily: 'monospace'),
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      constraints: const BoxConstraints(maxHeight: 360),
+      decoration: BoxDecoration(
+        color: C.fill,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: C.lineSoft),
+      ),
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        child: SizedBox(width: double.infinity, child: body),
+      ),
     );
   }
 

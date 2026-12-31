@@ -196,7 +196,7 @@ void main() {
     expect(token.isCancelled, true);
   });
 
-  test('未填视觉模型时：图片默认随文本模型发送（image_url parts）；Dify 仍拒绝图片', () async {
+  test('未填视觉模型时：图片默认随文本模型发送（image_url parts）', () async {
     final bodies = <Map<String, dynamic>>[];
     final server = await _serve((req) async {
       final raw = await utf8.decoder.bind(req).join();
@@ -231,15 +231,6 @@ void main() {
     final singleMsg = (bodies[1]['messages'] as List).last as Map;
     final singleParts = singleMsg['content'] as List;
     expect(singleParts.any((p) => p is Map && p['type'] == 'image_url'), true);
-
-    await expectLater(
-      Llm.dify(
-        s..mode = 'dify',
-        SingleForm(question: '1+1', qImg: 'data:image/jpeg;base64,AAAA'),
-      ),
-      throwsA(predicate(
-          (e) => e is LlmException && e.message.contains('Dify 工作流不支持图片'))),
-    );
   });
 
   test('填写视觉模型时：带图请求改用视觉模型，纯文字仍用文本模型', () async {

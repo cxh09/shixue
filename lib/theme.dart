@@ -177,19 +177,22 @@ class C {
   static Color get lineTint => _p.line;
 }
 
-/// 全局系统栏样式：状态栏透明沉浸、关闭系统对比度蒙层（否则部分 ROM 会在顶部
-/// 叠一层灰底），状态栏/导航栏图标随明暗主题切换。
+/// 全局系统栏样式：状态栏/导航栏全部透明沉浸（小白条由页面内容延伸绘制，
+/// 颜色随页面自然延续，不出现独立色带），关闭系统对比度蒙层，
+/// 状态栏/导航栏图标随明暗主题切换。
 /// 通过根节点 AnnotatedRegion 每帧生效，避免 MaterialApp 默认样式或页面退出后
 /// 残留的旧样式把状态栏图标/底色改回去。
 SystemUiOverlayStyle appSystemUiStyle({bool? dark, Color? bg}) {
   final d = dark ?? C.dark;
-  final b = bg ?? C.bg;
   return SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: d ? Brightness.light : Brightness.dark,
     statusBarBrightness: d ? Brightness.dark : Brightness.light,
     systemStatusBarContrastEnforced: false,
-    systemNavigationBarColor: b,
+    // 导航栏（小白条）必须透明：实色会导致小白条区域出现一条与页面内容
+    // 脱节的色带（相机页、查看器、深浅主题切换时尤其明显）。
+    // 页面背景由各页面的 Material/SafeArea 自行延伸绘制到小白条后面。
+    systemNavigationBarColor: Colors.transparent,
     systemNavigationBarIconBrightness: d ? Brightness.light : Brightness.dark,
     systemNavigationBarDividerColor: Colors.transparent,
     systemNavigationBarContrastEnforced: false,
@@ -197,13 +200,14 @@ SystemUiOverlayStyle appSystemUiStyle({bool? dark, Color? bg}) {
 }
 
 /// 固定深色全屏页（HTML 运行页、图片/函数图像查看器、语音浮层）的系统栏样式：
-/// 背景恒为深色，状态栏图标必须为浅色，不受全局浅色主题影响。
+/// 背景恒为深色，状态栏图标必须为浅色，不受全局浅色主题影响；
+/// 导航栏同样透明，深色底由页面自身延伸到小白条后面。
 const SystemUiOverlayStyle kDarkSystemUiStyle = SystemUiOverlayStyle(
   statusBarColor: Colors.transparent,
   statusBarIconBrightness: Brightness.light,
   statusBarBrightness: Brightness.dark,
   systemStatusBarContrastEnforced: false,
-  systemNavigationBarColor: Color(0xFF0A0A0C),
+  systemNavigationBarColor: Colors.transparent,
   systemNavigationBarIconBrightness: Brightness.light,
   systemNavigationBarDividerColor: Colors.transparent,
   systemNavigationBarContrastEnforced: false,
@@ -319,7 +323,7 @@ class ThemePreview extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                     color: ink,
                     height: 1.3,
-                    fontFamily: kFont,
+                    fontFamily: appFontFamily,
                   ),
                 ),
               ),
@@ -349,7 +353,7 @@ class ThemePreview extends StatelessWidget {
                     fontSize: 12.5,
                     color: pal.text,
                     height: 1.4,
-                    fontFamily: kFont,
+                    fontFamily: appFontFamily,
                   ),
                 ),
               ),
@@ -378,7 +382,7 @@ class ThemePreview extends StatelessWidget {
                     fontSize: 12.5,
                     color: pal.text,
                     height: 1.4,
-                    fontFamily: kFont,
+                    fontFamily: appFontFamily,
                   ),
                 ),
               ),
@@ -391,7 +395,51 @@ class ThemePreview extends StatelessWidget {
 }
 
 /* 文字样式快捷方法 */
-const String kFont = 'sans-serif';
+const String kSystemFont = 'sans-serif';
+const String kBuiltinFont = 'HarmonyOS Sans SC';
+const String kFont = kSystemFont;
+
+/// 当前全局字体：默认系统字体，可在设置中切换为应用内置的 HarmonyOS Sans SC。
+String appFontFamily = kSystemFont;
+
+String fontFamilyFor({required bool useBuiltin}) =>
+    useBuiltin ? kBuiltinFont : kSystemFont;
+
+void setAppFontFamily(String family) {
+  appFontFamily = family == kBuiltinFont ? kBuiltinFont : kSystemFont;
+}
+
+/// 界面字号档位（倍率）：标准 1.1 与此前全局固定放大倍数保持一致，升级后观感不变。
+const double kFontScaleDefault = 1.1;
+const List<MapEntry<String, double>> kFontScaleOptions = [
+  MapEntry('小', 1.0),
+  MapEntry('标准', 1.1),
+  MapEntry('大', 1.2),
+  MapEntry('特大', 1.35),
+];
+
+/// 把任意倍率吸附到最近的约定档位，避免历史数据/异常值把界面撑坏。
+double normalizeFontScale(double scale) {
+  if (!scale.isFinite || scale <= 0) return kFontScaleDefault;
+  var best = kFontScaleDefault;
+  var diff = double.infinity;
+  for (final e in kFontScaleOptions) {
+    final d = (e.value - scale).abs();
+    if (d < diff) {
+      diff = d;
+      best = e.value;
+    }
+  }
+  return best;
+}
+
+String fontScaleLabel(double scale) {
+  final v = normalizeFontScale(scale);
+  for (final e in kFontScaleOptions) {
+    if (e.value == v) return e.key;
+  }
+  return '标准';
+}
 
 TextStyle ts(
   double size, {
@@ -406,7 +454,7 @@ TextStyle ts(
     color: color ?? C.text,
     height: h,
     letterSpacing: ls,
-    fontFamily: kFont,
+    fontFamily: appFontFamily,
   );
 }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'safe_log.dart';
 import 'dart:math' as math;
 
 import 'package:math_expressions/math_expressions.dart';
@@ -197,7 +198,7 @@ class PlotSpec {
       if (decoded is Map) {
         return _fromJson(decoded.cast<String, dynamic>());
       }
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     return null;
   }
 

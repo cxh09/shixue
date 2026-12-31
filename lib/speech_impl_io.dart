@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'safe_log.dart';
 import 'dart:typed_data';
 
 import 'package:record/record.dart';
@@ -56,7 +57,7 @@ class SpeechIoEngine implements SpeechEngine {
       try {
         _recorder ??= AudioRecorder();
         perm = await _recorder!.hasPermission();
-      } catch (_) {}
+      } catch (e) { logIgnored(e); }
       if (gen != _gen) return;
       if (!perm) {
         _starting = false;
@@ -163,11 +164,11 @@ class SpeechIoEngine implements SpeechEngine {
     _limitTimer = null;
     try {
       await _recorder?.stop();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     _collecting = false;
     try {
       await _sub?.cancel();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     _sub = null;
   }
 

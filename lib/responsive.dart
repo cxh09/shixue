@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// 平板判定与宽屏布局断点（单位：逻辑像素）
-const double kTabletMinShortestSide = 600;
+/// 宽屏布局断点（单位：逻辑像素）
 const double kWideMinWidth = 840;
 
 /// 各类页面的阅读/内容宽度上限
@@ -12,6 +12,8 @@ const double kPageMaxWidth = 1080;
 const double kSheetMaxWidth = 720;
 const double kFormMaxWidth = 560;
 
+/// 布局只由当前窗口方向决定，不再检测设备类型：
+/// 横屏 = 平板端 UI，竖屏 = 手机端 UI。
 class AppLayout {
   final Size size;
   const AppLayout(this.size);
@@ -19,14 +21,20 @@ class AppLayout {
   static AppLayout of(BuildContext context) =>
       AppLayout(MediaQuery.sizeOf(context));
 
-  /// 最短边 ≥ 600dp 视为平板（手机横屏不会误判）
-  bool get isTablet => size.shortestSide >= kTabletMinShortestSide;
+  /// 当前为横屏（宽 > 高）时启用平板端 UI
+  bool get isLandscape => size.width > size.height;
 
-  /// 仅平板且窗口足够宽时启用侧边导航、双栏等增强布局
-  bool get isWide => isTablet && size.width >= kWideMinWidth;
+  /// 横屏且窗口足够宽时启用侧边导航、双栏等增强布局
+  bool get isWide => isLandscape && size.width >= kWideMinWidth;
 }
 
-/// 仅在平板设备上把内容收束到 [maxWidth] 并水平居中；手机端原样返回。
+/// 解除方向锁定，让系统跟随传感器自由旋转。
+/// 小程序（云游二高）临时锁横屏/全屏退出后必须调用本函数恢复，
+/// 否则退出后仍被锁在横屏。
+Future<void> resetPreferredOrientations() =>
+    SystemChrome.setPreferredOrientations(const []);
+
+/// 仅在横屏（平板端 UI）下把内容收束到 [maxWidth] 并水平居中；竖屏端原样返回。
 class MaxWidthFrame extends StatelessWidget {
   final double maxWidth;
   final Widget child;
@@ -42,7 +50,7 @@ class MaxWidthFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final layout = AppLayout.of(context);
-    if (!enabled || !layout.isTablet) return child;
+    if (!enabled || !layout.isLandscape) return child;
     return LayoutBuilder(builder: (context, constraints) {
       final width = math.min(constraints.maxWidth, maxWidth);
       if (width >= constraints.maxWidth) return child;

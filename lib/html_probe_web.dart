@@ -1,5 +1,6 @@
 // ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
 import 'dart:async';
+import 'safe_log.dart';
 import 'dart:convert';
 
 import 'dart:html' as html;
@@ -58,13 +59,13 @@ Future<HtmlProbeResult> _probe(String htmlSource) {
     }
     try {
       frame.remove();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
   });
 
   return completer.future.whenComplete(() {
     try {
       frame.remove();
-    } catch (_) {}
+    } catch (e) { logIgnored(e); }
     _pending.remove(id);
   });
 }

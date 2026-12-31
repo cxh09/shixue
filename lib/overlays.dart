@@ -8,13 +8,16 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:tdesign_flutter/tdesign_flutter.dart';
 
 import 'engine.dart';
+import 'help_feedback.dart';
 import 'models.dart';
+import 'pricing.dart';
 import 'moyu_intro.dart';
 import 'moyu_page.dart';
 import 'state.dart';
 import 'dev.dart';
 import 'responsive.dart';
 import 'scan.dart';
+import 'tabs/daily.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -304,26 +307,35 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
               )
               .toList()
         : app.history;
+    // 同一列里分成「置顶」「最近」两段，不是切换筛选；
+    // 搜索时不做分组，直接列出全部匹配会话。
     final sessions = searching
         ? app.askSessionList.where((s) => s.matches(q)).toList()
         : app.askSessionList;
-    final sectionTitle = isAsk ? '会话' : '批改记录';
-    final badgeCount = isAsk ? sessions.length : history.length;
-    final askEmpty = isAsk && sessions.isEmpty;
+    final pinnedSessions = sessions.where((s) => s.pinned).toList();
+    final recentSessions = sessions.where((s) => !s.pinned).toList();
+    const sectionTitle = '批改记录';
+    final badgeCount = history.length;
+
+    Widget askRow(AskSession s) => _NavRow(
+          key: ValueKey('ask-session-${s.id}'),
+          label: s.title,
+          sub: s.preview,
+          active: s.id == app.currentAskId && app.tab == 'ask',
+          pinned: s.pinned,
+          busy: app.isAskRunning(s.id),
+          onTap: () {
+            _searchCtrl.clear();
+            setState(() => _query = '');
+            app.openAskSession(s.id);
+          },
+          onLongPressAt: (pos) => _showAskSessionActions(s, pos),
+        );
 
     final panel = Container(
       key: const ValueKey('drawer-panel'),
       width: panelW,
-      decoration: BoxDecoration(
-        color: C.drawerBg,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x80000000),
-            blurRadius: 50,
-            offset: Offset(24, 0),
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(color: C.drawerBg),
       child: Column(
         children: [
           Expanded(
@@ -416,86 +428,100 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                     ],
                   ),
 
-                  if (!searching) ...[
-                    SizedBox(height: isAsk ? 12 : 14),
+                  if (!searching && isAsk) ...[
+                    const SizedBox(height: 12),
+                    // 置顶分区：与「最近」同列排布
                     _SecLabel(
-                      sectionTitle,
-                      badge: badgeCount == 0 ? null : '$badgeCount',
+                      '置顶',
+                      key: const ValueKey('drawer-section-pinned'),
+                      badge:
+                          pinnedSessions.isEmpty ? null : '${pinnedSessions.length}',
                     ),
-                  ],
-
-                  if (searching && (isAsk ? sessions.isEmpty : history.isEmpty))
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            Icon(LucideIcons.searchX, size: 34, color: C.faint),
-                            const SizedBox(height: 10),
-                            Text('未找到相关记录', style: ts(13.5, color: C.text3)),
-                          ],
+                    if (pinnedSessions.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                        child: Text(
+                          '长按会话可置顶',
+                          style: ts(11.5, color: C.faint),
                         ),
-                      ),
-                    ),
-
-                  if (askEmpty && !searching)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Center(
-                        child: Column(
-                          children: [
-                            Icon(
-                              LucideIcons.messageCircle,
-                              size: 34,
-                              color: C.faint,
-                            ),
-                            const SizedBox(height: 10),
-                            Text('暂无会话', style: ts(13.5, color: C.text3)),
-                            const SizedBox(height: 4),
-                            Text(
-                              '在答疑中提问后将显示在这里',
-                              style: ts(11.5, color: C.faint),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                  if (isAsk)
-                    for (final s in sessions)
-                      _NavRow(
-                        key: ValueKey('ask-session-${s.id}'),
-                        label: s.title,
-                        sub: s.preview,
-                        active: s.id == app.currentAskId && app.tab == 'ask',
-                        pinned: s.pinned,
-                        busy:
-                            s.id == app.currentAskId &&
-                            app.ask.asking &&
-                            app.tab == 'ask',
-                        onTap: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                          app.openAskSession(s.id);
-                        },
-                        onLongPressAt: (pos) => _showAskSessionActions(s, pos),
                       )
-                  else
-                    for (final h in history)
-                      _NavRow(
-                        key: ValueKey('history-item-${h.id}'),
-                        label: historyLabel(h),
-                        active:
-                            app.currentId == h.id &&
-                            app.correctView != 'idle' &&
-                            app.tab == 'correct',
-                        onTap: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                          app.openHistoryItem(h);
-                        },
-                        onLongPress: () => _showHistoryActions(h),
+                    else
+                      for (final s in pinnedSessions) askRow(s),
+                    const SizedBox(height: 10),
+                    // 最近分区：未置顶的会话按时间倒序排列
+                    _SecLabel(
+                      '最近',
+                      key: const ValueKey('drawer-section-recent'),
+                      badge:
+                          recentSessions.isEmpty ? null : '${recentSessions.length}',
+                    ),
+                    if (recentSessions.isEmpty && sessions.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              Icon(
+                                LucideIcons.messageCircle,
+                                size: 34,
+                                color: C.faint,
+                              ),
+                              const SizedBox(height: 10),
+                              Text('暂无会话',
+                                  style: ts(13.5, color: C.text3)),
+                              const SizedBox(height: 4),
+                              Text(
+                                '在答疑中提问后将显示在这里',
+                                style: ts(11.5, color: C.faint),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else
+                      for (final s in recentSessions) askRow(s),
+                  ] else ...[
+                    if (!searching) ...[
+                      SizedBox(height: isAsk ? 12 : 14),
+                      _SecLabel(
+                        sectionTitle,
+                        badge: badgeCount == 0 ? null : '$badgeCount',
                       ),
+                    ],
+                    if (searching && (isAsk ? sessions.isEmpty : history.isEmpty))
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 40),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              Icon(LucideIcons.searchX,
+                                  size: 34, color: C.faint),
+                              const SizedBox(height: 10),
+                              Text('未找到相关记录',
+                                  style: ts(13.5, color: C.text3)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (isAsk)
+                      for (final s in sessions) askRow(s)
+                    else
+                      for (final h in history)
+                        _NavRow(
+                          key: ValueKey('history-item-${h.id}'),
+                          label: historyLabel(h),
+                          active:
+                              app.currentId == h.id &&
+                              app.correctView != 'idle' &&
+                              app.tab == 'correct',
+                          onTap: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                            app.openHistoryItem(h);
+                          },
+                          onLongPress: () => _showHistoryActions(h),
+                        ),
+                  ],
                 ],
               ),
             ),
@@ -515,22 +541,10 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                     onTap: () => app.openSheet('profile'),
                     child: Row(
                       children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: app.accent.hex,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Text(
-                            app.profile.avatarChar,
-                            style: ts(
-                              13,
-                              w: FontWeight.w700,
-                              color: Colors.white,
-                            ).copyWith(fontFamily: 'serif'),
-                          ),
+                        ProfileAvatar(
+                          avatar: app.profile.avatar,
+                          initial: app.profile.avatarChar,
+                          size: 30,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -594,9 +608,22 @@ class _DrawerOverlayState extends State<DrawerOverlay> {
                 top: 0,
                 bottom: 0,
                 width: panelW,
-                child: Transform.translate(
-                  offset: Offset(-(1 - v) * panelW, 0),
-                  child: child,
+                child: DecoratedBox(
+                  // 面板投影随打开进度从浅到深：刚划出时几乎无影，越拉开越深
+                  //（拖动时 v 实时跟手，全开时恢复 50% 黑）
+                  decoration: BoxDecoration(
+                    boxShadow: [
+                      BoxShadow(
+                        color: Color.fromRGBO(0, 0, 0, 0.5 * v),
+                        blurRadius: 50,
+                        offset: const Offset(24, 0),
+                      ),
+                    ],
+                  ),
+                  child: Transform.translate(
+                    offset: Offset(-(1 - v) * panelW, 0),
+                    child: child,
+                  ),
                 ),
               ),
             ],
@@ -1044,13 +1071,15 @@ String historyLabel(HistoryEntry h) {
  * 设置类页面（独立路由页面，不再使用底部弹层）
  * ============================================================ */
 const Map<String, String> kSheetTitles = {
+  'ime': '输入法',
+  'memory': '记忆',
   'settings': '模型接入',
   'products': '全部产物',
-  'accent': '外观模式',
+  'appearance': '外观选项',
   'data': '数据备份',
   'device': '设备检测',
   'profile': '个人资料',
-  'more': '对话选项',
+  'help': '帮助与反馈',
   'about': '关于软件',
   'moyu': '摸鱼一刻',
   'moyuIntro': '云游二高',
@@ -1058,6 +1087,8 @@ const Map<String, String> kSheetTitles = {
   'devLogs': '请求日志',
   'devLog': '请求详情',
   'devMsg': '消息调试',
+  'msgCost': '本次消耗',
+  'tokenPrice': 'Token 单价',
   'scan': '扫一扫',
 };
 
@@ -1068,20 +1099,22 @@ class SheetPage extends StatelessWidget {
 
   Widget _body() {
     switch (name) {
+      case 'ime':
+        return _ImeSheet(app);
       case 'settings':
         return _SettingsSheet(app);
       case 'products':
         return _ProductsSheet(app);
-      case 'accent':
-        return _AccentSheet(app);
+      case 'appearance':
+        return _AppearanceSheet(app);
       case 'data':
         return _DataSheet(app);
       case 'device':
         return _DeviceSheet(app);
       case 'profile':
         return _ProfileSheet(app);
-      case 'more':
-        return _MoreSheet(app);
+      case 'help':
+        return HelpFeedbackSheet(app);
       case 'about':
         return AboutSheet(app);
       case 'dev':
@@ -1092,6 +1125,10 @@ class SheetPage extends StatelessWidget {
         return DevLogDetailSheet(app);
       case 'devMsg':
         return DevMessageSheet(app);
+      case 'msgCost':
+        return _MsgCostSheet(app);
+      case 'tokenPrice':
+        return _TokenPriceSheet(app);
       default:
         return const SizedBox.shrink();
     }
@@ -1104,6 +1141,29 @@ class SheetPage extends StatelessWidget {
     if (name == 'scan') return ScanPage(app);
     if (name == 'moyuIntro') return MoyuIntroPage(app);
     if (name == 'moyu') return MoyuPage(app);
+    if (name == 'memory') {
+      return Material(
+        color: C.bg,
+        child: SafeArea(
+          child: MaxWidthFrame(
+            maxWidth: 760,
+            child: Column(
+              children: [
+                MHead(
+                  left: RoundBtn(
+                    icon: LucideIcons.chevronLeft,
+                    tooltip: '返回',
+                    onTap: app.goBack,
+                  ),
+                  title: '记忆',
+                ),
+                Expanded(child: MemoryPane(app: app)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Material(
       color: C.bg,
       child: SafeArea(
@@ -1138,28 +1198,144 @@ class SheetPage extends StatelessWidget {
   }
 }
 
-class _Sec extends StatelessWidget {
-  final String title;
-  final String? sub;
-  const _Sec(this.title, this.sub, {Key? key}) : super(key: key);
+/// 「输入法」独立设置页：第一段「键盘来源」，第二段「输入方式」。
+class _ImeSheet extends StatelessWidget {
+  final AppState app;
+  const _ImeSheet(this.app, {Key? key}) : super(key: key);
+
+  Widget _option(
+    BuildContext context, {
+    required ValueKey<String> optionKey,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool selected,
+    required bool enabled,
+    required VoidCallback onTap,
+  }) {
+    final accent = AppScope.read(context).accent;
+    final fg = enabled ? (selected ? accent.hex : C.text) : C.faint;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: title,
+      child: GestureDetector(
+        key: optionKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 21,
+                color: enabled ? (selected ? accent.hex : C.body) : C.faint,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: ts(15.5, w: FontWeight.w600, color: fg),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: ts(11.5, color: C.text3)),
+                  ],
+                ),
+              ),
+              if (selected)
+                Icon(LucideIcons.check, size: 19, color: accent.hex),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 6, 2, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(
-            title,
-            style: ts(14, w: FontWeight.w700, color: C.strong),
+    final a = AppScope.of(context);
+    final builtin = a.settings.imeEnabled;
+    final t9 = a.settings.imeLayout == 't9';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('键盘来源'),
+        CardBox(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              _option(
+                context,
+                optionKey: const ValueKey('ime-opt-system'),
+                icon: LucideIcons.smartphone,
+                title: '系统键盘',
+                subtitle: '使用手机自带输入法',
+                selected: !builtin,
+                enabled: true,
+                onTap: () => a.setImeEnabled(false),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              _option(
+                context,
+                optionKey: const ValueKey('ime-opt-builtin'),
+                icon: LucideIcons.keyboard,
+                title: '内置输入法',
+                subtitle: '应用内自绘拼音键盘，支持全拼与九键',
+                selected: builtin,
+                enabled: true,
+                onTap: () => a.setImeEnabled(true),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(sub ?? '', style: ts(11.5, color: C.text3)),
+        ),
+        const SizedBox(height: 18),
+        const SectionTitle('输入方式'),
+        CardBox(
+          key: const ValueKey('ime-mode-row'),
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              _option(
+                context,
+                optionKey: const ValueKey('ime-mode-qwerty'),
+                icon: LucideIcons.keyboard,
+                title: '全拼',
+                subtitle: '26 键标准 QWERTY 布局',
+                selected: !t9,
+                enabled: builtin,
+                onTap: () => a.setImeLayout('qwerty'),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              _option(
+                context,
+                optionKey: const ValueKey('ime-mode-t9'),
+                icon: LucideIcons.grid3x3,
+                title: '九键',
+                subtitle: '9 键 T9 数字布局',
+                selected: t9,
+                enabled: builtin,
+                onTap: () => a.setImeLayout('t9'),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        if (!builtin)
+          Padding(
+            padding: const EdgeInsets.only(top: 10, left: 2),
+            child: Text('切换到「内置输入法」后可选择输入方式', style: ts(11.5, color: C.text3)),
+          ),
+      ],
     );
   }
 }
@@ -1215,7 +1391,11 @@ class _SetupSteps extends StatelessWidget {
       ('3', '选模型保存', picked),
     ];
     // 当前所处步骤：第一个尚未完成的步骤
-    final active = !filled ? 0 : !tested ? 1 : 2;
+    final active = !filled
+        ? 0
+        : !tested
+        ? 1
+        : 2;
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -1265,12 +1445,8 @@ class _SetupSteps extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: done
-                ? accent.a(0.18)
-                : (current ? accent.a(0.1) : C.fill2),
-            border: Border.all(
-              color: done || current ? accent.a(0.6) : C.line,
-            ),
+            color: done ? accent.a(0.18) : (current ? accent.a(0.1) : C.fill2),
+            border: Border.all(color: done || current ? accent.a(0.6) : C.line),
           ),
           child: done
               ? Icon(LucideIcons.check, size: 13, color: accent.hex)
@@ -1303,8 +1479,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
   final _llmKey = ImeTextController();
   final _llmModel = ImeTextController();
   final _llmVision = ImeTextController();
-  final _difyBase = ImeTextController();
-  final _difyKey = ImeTextController();
   bool _inited = false;
 
   @override
@@ -1318,8 +1492,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
       _llmKey.text = draft.llmKey;
       _llmModel.text = draft.llmModel;
       _llmVision.text = draft.llmVisionModel;
-      _difyBase.text = draft.baseUrl;
-      _difyKey.text = draft.workflowKey;
       // 编辑期间只写入草稿，返回不生效；只有「保存设置」才写入正式配置
       _llmBase.addListener(() {
         if (app.settingsDraft.llmBaseUrl != _llmBase.text)
@@ -1337,21 +1509,11 @@ class _SettingsSheetState extends State<_SettingsSheet> {
         if (app.settingsDraft.llmVisionModel != _llmVision.text)
           app.settingsDraft.llmVisionModel = _llmVision.text;
       });
-      _difyBase.addListener(() {
-        if (app.settingsDraft.baseUrl != _difyBase.text)
-          app.settingsDraft.baseUrl = _difyBase.text;
-      });
-      _difyKey.addListener(() {
-        if (app.settingsDraft.workflowKey != _difyKey.text)
-          app.settingsDraft.workflowKey = _difyKey.text;
-      });
     } else {
       _sync(_llmBase, draft.llmBaseUrl);
       _sync(_llmKey, draft.llmKey);
       _sync(_llmModel, draft.llmModel);
       _sync(_llmVision, draft.llmVisionModel);
-      _sync(_difyBase, draft.baseUrl);
-      _sync(_difyKey, draft.workflowKey);
     }
   }
 
@@ -1370,8 +1532,6 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     _llmKey.dispose();
     _llmModel.dispose();
     _llmVision.dispose();
-    _difyBase.dispose();
-    _difyKey.dispose();
     super.dispose();
   }
 
@@ -1383,36 +1543,28 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (s.mode == 'llm')
-          _SetupSteps(
-            filled:
-                s.llmBaseUrl.trim().isNotEmpty && s.llmKey.trim().isNotEmpty,
-            tested: app.llmTest.ok == true,
-            picked: s.llmModel.trim().isNotEmpty,
-            accent: accent,
-          ),
+        _SetupSteps(
+          filled: s.llmBaseUrl.trim().isNotEmpty && s.llmKey.trim().isNotEmpty,
+          tested: app.llmTest.ok == true,
+          picked: s.llmModel.trim().isNotEmpty,
+          accent: accent,
+        ),
         _Field(
-          '运行模式',
-          ButtonStrip(
-            options: const [
-              MapEntry('大模型 API', 'llm'),
-              MapEntry('Dify', 'dify'),
+          'API Base URL（兼容 OpenAI）',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              MInput(controller: _llmBase, hint: 'https://api.deepseek.com/v1'),
+              Padding(
+                padding: const EdgeInsets.only(top: 7, left: 2, right: 2),
+                child: Text(
+                  '仅支持 https；本机回环地址（如 127.0.0.1）可用 http',
+                  style: ts(11, color: C.text3, h: 1.5),
+                ),
+              ),
             ],
-            value: s.mode,
-            ripple: true,
-            onChanged: (v) {
-              if (v != s.mode) {
-                s.mode = v;
-                app.touch();
-              }
-            },
           ),
         ),
-        if (s.mode == 'llm') ...[
-          _Field(
-            'API Base URL（兼容 OpenAI）',
-            MInput(controller: _llmBase, hint: 'https://api.deepseek.com/v1'),
-          ),
           _Field('API Key', MInput(controller: _llmKey, hint: 'sk-…')),
           _Field(
             '文本模型',
@@ -1557,65 +1709,12 @@ class _SettingsSheetState extends State<_SettingsSheet> {
               ],
             ),
           ),
-        ],
-        if (s.mode == 'dify') ...[
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: C.fill2,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: C.lineSoft),
-            ),
-            child: Text(
-              'Dify 工作流目前仅接入单题批改：整卷、AI 讲题、每日出题与图片答疑需切换「大模型 API」。',
-              style: ts(11.5, color: C.text2, h: 1.55),
-            ),
-          ),
-          _Field(
-            'Dify API Base',
-            MInput(controller: _difyBase, hint: 'https://api.dify.ai/v1'),
-          ),
-          _Field(
-            'Workflow App Key（单题批改）',
-            MInput(
-              controller: _difyKey,
-              password: true,
-              hint: 'app-xxxxxxxxxxxxxxxx',
-            ),
-          ),
-          _Field(
-            'Workflow 输入 / 输出约定',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    color: C.field,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: C.line),
-                  ),
-                  child: Text(
-                    kContractText,
-                    style: ts(
-                      10.5,
-                      color: C.codeText,
-                      h: 1.65,
-                    ).copyWith(fontFamily: 'monospace'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
         const SizedBox(height: 2),
-        CtaBtn('保存设置', onTap: app.saveSettings),
+        CtaBtn(
+          '保存设置',
+          key: const ValueKey('save-settings-btn'),
+          onTap: app.saveSettings,
+        ),
       ],
     );
   }
@@ -1662,7 +1761,7 @@ class _ProductsSheet extends StatelessWidget {
             app.switchTab('home');
           },
         ),
-        _Sec('最近批改', '${app.history.length} 条'),
+        SectionTitle('最近批改', sub: '${app.history.length} 条'),
         if (app.history.isEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 22),
@@ -1763,7 +1862,7 @@ class _ProductsSheet extends StatelessWidget {
                                                   ? '相似题'
                                                   : h.originKind == 'weak'
                                                   ? '薄弱点'
-                                                  : '每日一题'}'} · ${fmtScoreShort(num.tryParse('${h.report['score']}') ?? 0)}/${fmtScoreShort(num.tryParse('${h.report['fullScore']}') ?? 0)} 分',
+                                                  : '每日一题'}'} · ${reportScoreText(h.report)}',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: ts(11, color: C.text2),
@@ -1841,48 +1940,142 @@ class _ProductsSheet extends StatelessWidget {
   }
 }
 
-/* ---------- 外观模式（深浅切换，主题色固定青绿） ---------- */
-class _AccentSheet extends StatelessWidget {
+/* ---------- 外观选项（显示模式 / 字体大小 / 软件内置字体，主题色固定青绿） ---------- */
+class _AppearanceSheet extends StatelessWidget {
   final AppState app;
-  const _AccentSheet(this.app, {Key? key}) : super(key: key);
+  const _AppearanceSheet(this.app, {Key? key}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final s = app.settings;
+    final scale = normalizeFontScale(s.fontScale);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SectionTitle('显示模式', sub: '选择深色、浅色或跟随系统'),
         Row(
           children: [
             Expanded(
               child: _ThemeOpt(
+                key: const ValueKey('appearance-theme-dark'),
                 label: '深色',
                 icon: LucideIcons.moon,
                 colors: const [Color(0xFF17171A), Color(0xFF2A2A30)],
-                on: app.settings.theme == 'dark',
+                on: s.theme == 'dark',
                 onTap: () => app.setTheme('dark'),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: _ThemeOpt(
+                key: const ValueKey('appearance-theme-light'),
                 label: '浅色',
                 icon: LucideIcons.sun,
                 colors: const [Color(0xFFF7F7F9), Color(0xFFFFFFFF)],
-                on: app.settings.theme == 'light',
+                on: s.theme == 'light',
                 onTap: () => app.setTheme('light'),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: _ThemeOpt(
+                key: const ValueKey('appearance-theme-system'),
                 label: '跟随系统',
                 icon: LucideIcons.monitor,
                 colors: const [Color(0xFF3A3A3F), Color(0xFF9AA0AA)],
-                on: app.settings.theme == 'system',
+                on: s.theme == 'system',
                 onTap: () => app.setTheme('system'),
               ),
             ),
           ],
+        ),
+        const SectionTitle('字体大小', sub: '调整界面文字大小，选中即生效'),
+        CardBox(
+          padding: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '文字大小',
+                      style: ts(12.5, w: FontWeight.w600, color: C.soft),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '当前：${fontScaleLabel(scale)}',
+                      key: const ValueKey('font-scale-current'),
+                      style: ts(
+                        12.5,
+                        w: FontWeight.w600,
+                        color: Accent.byKey('green').hex,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ButtonStrip(
+                  key: const ValueKey('font-scale-switch'),
+                  options: [
+                    for (final e in kFontScaleOptions)
+                      MapEntry(e.key, e.value.toString()),
+                  ],
+                  value: scale.toString(),
+                  ripple: true,
+                  onChanged: (v) =>
+                      app.setFontScale(double.tryParse(v) ?? kFontScaleDefault),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 9, left: 2, right: 2),
+                  child: Text(
+                    '字号只放大文字本身，不改变卡片、按钮等容器尺寸；系统字体缩放仍生效。',
+                    style: ts(11.5, color: C.text3, h: 1.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SectionTitle('软件内置字体', sub: '选择应用文字使用的字体'),
+        CardBox(
+          padding: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '字体来源',
+                  style: ts(12.5, w: FontWeight.w600, color: C.soft),
+                ),
+                const SizedBox(height: 10),
+                ButtonStrip(
+                  key: const ValueKey('builtin-font-switch'),
+                  options: const [
+                    MapEntry('系统字体', 'system'),
+                    MapEntry('内置字体', 'builtin'),
+                  ],
+                  value: s.useBuiltinFont ? 'builtin' : 'system',
+                  ripple: true,
+                  onChanged: (v) => app.setUseBuiltinFont(v == 'builtin'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 9, left: 2, right: 2),
+                  child: Text(
+                    '内置字体为 HarmonyOS Sans SC，随应用打包，离线可用。',
+                    style: ts(11.5, color: C.text3, h: 1.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '内置字体首次切换即生效；如不想使用，可随时切回系统字体。',
+          style: ts(11, color: C.text3, h: 1.5),
         ),
       ],
     );
@@ -1906,7 +2099,7 @@ class _ThemeOpt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppScope.of(context).accent;
+    final accent = AppScope.read(context).accent;
     return RippleTap(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
@@ -1988,8 +2181,52 @@ class _DataSheet extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
-            '备份不包含 API Key；导入时保留本机已填写的 Key。',
+            '备份不包含 API Key；导入时保留本机已填写的 Key。本机数据（含头像、对话与批改记录）以明文保存在应用私有目录，可在本页清空。',
             style: ts(11, color: C.text3, h: 1.5),
+          ),
+        ),
+        const SectionTitle('保留上限'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Text(
+            '超出上限时会自动清理最早的记录，并弹出提示；调小上限会立即清理。',
+            style: ts(11, color: C.text3, h: 1.5),
+          ),
+        ),
+        _Field(
+          '批改记录',
+          ButtonStrip(
+            key: const ValueKey('limit-history'),
+            options: kHistoryLimitOptions
+                .map((n) => MapEntry('$n 条', '$n'))
+                .toList(),
+            value: '${app.settings.historyLimit}',
+            ripple: true,
+            onChanged: (v) => app.setHistoryLimit(int.tryParse(v) ?? 20),
+          ),
+        ),
+        _Field(
+          '答疑会话',
+          ButtonStrip(
+            key: const ValueKey('limit-session'),
+            options: kSessionLimitOptions
+                .map((n) => MapEntry('$n 个', '$n'))
+                .toList(),
+            value: '${app.settings.sessionLimit}',
+            ripple: true,
+            onChanged: (v) => app.setSessionLimit(int.tryParse(v) ?? 30),
+          ),
+        ),
+        _Field(
+          '演示收藏',
+          ButtonStrip(
+            key: const ValueKey('limit-fav'),
+            options: kFavLimitOptions
+                .map((n) => MapEntry('$n 个', '$n'))
+                .toList(),
+            value: '${app.settings.favLimit}',
+            ripple: true,
+            onChanged: (v) => app.setFavLimit(int.tryParse(v) ?? 50),
           ),
         ),
         _SheetBtn(
@@ -2134,7 +2371,7 @@ class _DeviceSheet extends StatelessWidget {
             ],
           ),
         ),
-        _Sec('能力检测', '${d.okCount} / ${d.caps.length} 可用'),
+        SectionTitle('能力检测', sub: '${d.okCount} / ${d.caps.length} 可用'),
         CardBox(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
           margin: const EdgeInsets.only(bottom: 6),
@@ -2191,7 +2428,10 @@ class _ProfileSheetState extends State<_ProfileSheet> {
     if (!_inited) {
       _inited = true;
       _name.text = app.profileDraft.name;
-      _name.addListener(() => app.profileDraft.name = _name.text);
+      _name.addListener(() {
+        app.profileDraft.name = _name.text;
+        setState(() {});
+      });
     }
   }
 
@@ -2204,62 +2444,56 @@ class _ProfileSheetState extends State<_ProfileSheet> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final draft = app.profileDraft;
+    final initial = draft.name.trim().isEmpty
+        ? '拾'
+        : draft.name.trim().characters.first;
+    final avatar = draft.avatar;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Field('用户名', MInput(controller: _name, maxLength: 16, hint: '请输入用户名')),
-        const SizedBox(height: 2),
-        CtaBtn('保存', onTap: app.saveProfile),
-      ],
-    );
-  }
-}
-
-/* ---------- 答疑 · 更多 ---------- */
-class _MoreSheet extends StatelessWidget {
-  final AppState app;
-  const _MoreSheet(this.app, {Key? key}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        CardBox(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-          margin: EdgeInsets.zero,
-          child: Column(
+        _Field(
+          '头像',
+          Row(
             children: [
-              ListRow(
-                icon: LucideIcons.copy,
-                title: '复制整段对话',
-                trailing: LucideIcons.chevronRight,
-                onTap: app.copyAskAll,
+              ProfileAvatar(
+                key: const ValueKey('profile-avatar'),
+                avatar: avatar,
+                initial: initial,
+                size: 68,
+                busy: app.profileAvatarBusy,
+                onTap: () => app.pickProfileAvatar(),
               ),
-              const Divider1(),
-              ListRow(
-                icon: LucideIcons.share,
-                title: '分享这段对话',
-                trailing: LucideIcons.chevronRight,
-                onTap: app.shareAsk,
-              ),
-              const Divider1(),
-              ListRow(
-                icon: LucideIcons.plus,
-                title: '新建会话',
-                trailing: LucideIcons.chevronRight,
-                onTap: app.newAskSession,
-              ),
-              const Divider1(),
-              ListRow(
-                icon: LucideIcons.slidersHorizontal,
-                title: '模型接入',
-                trailing: LucideIcons.chevronRight,
-                onTap: app.openSettings,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      draft.hasAvatar ? '点击头像可更换' : '点击头像选择图片',
+                      style: ts(12, color: C.text3, h: 1.5),
+                    ),
+                    if (draft.hasAvatar) ...[
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        key: const ValueKey('profile-avatar-clear'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => app.clearProfileAvatar(),
+                        child: Text(
+                          '移除头像',
+                          style: ts(12.5, w: FontWeight.w600, color: C.text2),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ],
           ),
         ),
+        _Field('用户名', MInput(controller: _name, maxLength: 16, hint: '请输入用户名')),
+        const SizedBox(height: 2),
+        CtaBtn('保存', onTap: app.saveProfile),
       ],
     );
   }
@@ -2504,6 +2738,413 @@ class _PulseFadeState extends State<_PulseFade>
         end: 1.0,
       ).animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut)),
       child: widget.child,
+    );
+  }
+}
+
+/// 某条 AI 消息的消耗明细：预估费用、Token 数据与缓存率、费用分项
+class _MsgCostSheet extends StatelessWidget {
+  final AppState app;
+  const _MsgCostSheet(this.app, {Key? key}) : super(key: key);
+
+  static String _full(int n) {
+    final s = n.abs().toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return n < 0 ? '-$buf' : buf.toString();
+  }
+
+  static String _num(double v) => v == v.roundToDouble()
+      ? v.round().toString()
+      : v.toString();
+
+  String _subtitle(PriceEstimate e) {
+    switch (e.source) {
+      case 'custom':
+        return '按你填写的自定义单价计算（元 / 百万 token）';
+      case 'deepseek-peak':
+        return '按 DeepSeek 官方价估算 · ${e.model} · 高峰时段';
+      case 'deepseek-offpeak':
+        return '按 DeepSeek 官方价估算 · ${e.model} · 空闲时段';
+      default:
+        return '当前模型不在 DeepSeek 价格表内，填写自定义单价后可估算';
+    }
+  }
+
+  Widget _tokenRow(String label, String value, {bool strong = false, String? sub}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: ts(13, color: strong ? C.text : C.text2),
+                ),
+                if (sub != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Text(sub, style: ts(11, color: C.text4)),
+                  ),
+              ],
+            ),
+          ),
+          Text(
+            value,
+            style: ts(
+              13,
+              w: strong ? FontWeight.w700 : FontWeight.w500,
+              color: strong ? C.text : C.text2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _costRow(String label, String formula, double cost) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: ts(13, color: C.text2)),
+                const SizedBox(height: 1),
+                Text(formula, style: ts(11, color: C.text4)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Text(
+              formatPrice(cost),
+              style: ts(13, w: FontWeight.w600, color: C.text2),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = app.costMsg;
+    final accent = app.accent.hex;
+    if (m == null || !m.hasTokens) {
+      return CardBox(
+        key: const ValueKey('msg-cost-sheet'),
+        child: Text('这条消息没有记录到 Token 用量。', style: ts(13, color: C.text2)),
+      );
+    }
+    final b = app.priceBreakdown(m);
+    final e = b.estimate;
+    final ratePct = (b.cacheRate * 100).clamp(0.0, 100.0);
+    final rateText = '${ratePct.toStringAsFixed(1)}%';
+    return Column(
+      key: const ValueKey('msg-cost-sheet'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CardBox(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(LucideIcons.coins, size: 15, color: accent),
+                  const SizedBox(width: 6),
+                  Text('预估费用', style: ts(13, w: FontWeight.w600, color: C.text2)),
+                  const Spacer(),
+                  BadgeTag(e.label, tone: e.available ? 'green' : 'amber'),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                formatPrice(e.yuan),
+                key: const ValueKey('msg-cost-total'),
+                style: ts(28, w: FontWeight.w800, color: C.text, h: 1.1),
+              ),
+              const SizedBox(height: 6),
+              Text(_subtitle(e), style: ts(11.5, color: C.text4, h: 1.5)),
+            ],
+          ),
+        ),
+        CardBox(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Token 数据', style: ts(14, w: FontWeight.w700, color: C.text)),
+              const SizedBox(height: 4),
+              _tokenRow('输入 Tokens', _full(b.prompt), strong: true),
+              _tokenRow('其中缓存命中', _full(b.cacheHit)),
+              _tokenRow('其中缓存未命中', _full(b.cacheMiss)),
+              Container(height: 1, color: C.lineSoft, margin: const EdgeInsets.symmetric(vertical: 6)),
+              _tokenRow(
+                '输出 Tokens',
+                _full(b.output),
+                strong: true,
+                sub: b.reasoning > 0 ? '其中思考 ${_full(b.reasoning)}' : null,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Text('缓存率', style: ts(13, color: C.text2)),
+                  const Spacer(),
+                  Text(
+                    rateText,
+                    key: const ValueKey('msg-cost-rate'),
+                    style: ts(14, w: FontWeight.w700, color: accent),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: b.cacheRate.clamp(0.0, 1.0),
+                  minHeight: 6,
+                  backgroundColor: C.fill,
+                  valueColor: AlwaysStoppedAnimation<Color>(accent),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '缓存命中 ${_full(b.cacheHit)} / 输入 ${_full(b.prompt)}',
+                style: ts(11, color: C.text4),
+              ),
+            ],
+          ),
+        ),
+        if (e.available)
+          CardBox(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('费用明细', style: ts(14, w: FontWeight.w700, color: C.text)),
+                const SizedBox(height: 2),
+                _costRow(
+                  '缓存命中输入',
+                  '${_full(b.cacheHit)} × ¥${_num(b.hitPpm)} / 百万',
+                  b.hitCost,
+                ),
+                _costRow(
+                  '缓存未命中输入',
+                  '${_full(b.cacheMiss)} × ¥${_num(b.missPpm)} / 百万',
+                  b.missCost,
+                ),
+                _costRow(
+                  '输出（含思考）',
+                  '${_full(b.output)} × ¥${_num(b.outPpm)} / 百万',
+                  b.outCost,
+                ),
+                Container(height: 1, color: C.lineSoft, margin: const EdgeInsets.only(top: 4)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    children: [
+                      Text('合计（预估）', style: ts(13, w: FontWeight.w600, color: C.text2)),
+                      const Spacer(),
+                      Text(
+                        formatPrice(e.yuan),
+                        style: ts(16, w: FontWeight.w800, color: accent),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        CtaBtn('Token 单价设置', onTap: () => app.openSheet('tokenPrice')),
+        const SizedBox(height: 10),
+        Text(
+          '单价留空时按 DeepSeek 官方价（缓存命中 / 未命中 / 输出）与高峰、空闲时段自动估算；填了自定义单价则按自定义价计算。估算值仅供参考，以官方账单为准。',
+          style: ts(11.5, color: C.text4, h: 1.55),
+        ),
+      ],
+    );
+  }
+}
+
+/// Token 单价设置：按自定义输入/输出单价（元 / 百万 token）估算每次回复的费用
+class _TokenPriceSheet extends StatefulWidget {
+  final AppState app;
+  const _TokenPriceSheet(this.app, {Key? key}) : super(key: key);
+
+  @override
+  State<_TokenPriceSheet> createState() => _TokenPriceSheetState();
+}
+
+class _TokenPriceSheetState extends State<_TokenPriceSheet> {
+  late final TextEditingController _in;
+  late final TextEditingController _out;
+  late final TextEditingController _cache;
+  bool _inited = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_inited) return;
+    _inited = true;
+    final s = widget.app.settings;
+    String fmt(double v) => v <= 0
+        ? ''
+        : (v == v.roundToDouble() ? v.round().toString() : v.toString());
+    _in = TextEditingController(text: fmt(s.priceIn));
+    _out = TextEditingController(text: fmt(s.priceOut));
+    _cache = TextEditingController(text: fmt(s.priceCache));
+  }
+
+  @override
+  void dispose() {
+    _in.dispose();
+    _out.dispose();
+    _cache.dispose();
+    super.dispose();
+  }
+
+  double _parse(String t) =>
+      double.tryParse(t.trim().replaceAll('¥', '').replaceAll('￥', '')) ?? 0;
+
+  void _save() {
+    final app = widget.app;
+    final s = app.settings;
+    final vIn = _parse(_in.text);
+    final vOut = _parse(_out.text);
+    final vCache = _parse(_cache.text);
+    if (vIn < 0 || vOut < 0 || vCache < 0 || vIn > 100000 || vOut > 100000) {
+      app.tip('单价格式不正确', 'warning');
+      return;
+    }
+    s.priceIn = vIn;
+    s.priceOut = vOut;
+    s.priceCache = vCache;
+    app.saveTokenPrices();
+  }
+
+  Widget _officialPriceHint() {
+    final model = widget.app.settings.llmModel;
+    final peak = DeepSeekPricing.isPeak(DateTime.now());
+    final p = DeepSeekPricing.priceFor(model, isPeak: peak);
+    if (p == null) {
+      return Text(
+        '当前模型「$model」不在内置 DeepSeek 价格表内，请填写自定义单价。',
+        style: ts(11.5, color: C.text4, h: 1.5),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: C.fill,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: C.lineSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${DeepSeekPricing.canonicalModel(model)} · ${peak ? '高峰时段' : '空闲时段'}',
+            style: ts(11.5, w: FontWeight.w600, color: C.text2),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '缓存命中 ¥${p.cacheHit} · 缓存未命中 ¥${p.cacheMiss} · 输出 ¥${p.output} / 百万 token',
+            style: ts(11, color: C.text3, h: 1.5),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '北京时间工作日 9:00-12:00、14:00-18:00 为高峰，其余时段（含周末与法定节假日）为空闲。',
+            style: ts(10.5, color: C.text4, h: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final example = estimateRequestPrice(
+      Settings(
+        priceIn: _parse(_in.text),
+        priceOut: _parse(_out.text),
+        priceCache: _parse(_cache.text),
+      ),
+      model: widget.app.settings.llmModel,
+      prompt: 1000,
+      completion: 1000,
+      reasoning: 0,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CardBox(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '留空即按 DeepSeek 官方价自动估算（按当前模型与高峰/空闲时段）；填写后按自定义单价计算，单位均为元 / 百万 token。',
+                style: ts(13, color: C.text2, h: 1.65),
+              ),
+              const SizedBox(height: 8),
+              _officialPriceHint(),
+            ],
+          ),
+        ),
+        _Field(
+          '输入单价（元 / 百万 token）',
+          MInput(
+            key: const ValueKey('price-in-input'),
+            controller: _in,
+            hint: '例如 2',
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        _Field(
+          '输出单价（元 / 百万 token）',
+          MInput(
+            key: const ValueKey('price-out-input'),
+            controller: _out,
+            hint: '例如 8',
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        _Field(
+          '缓存读取单价（可选，元 / 百万 token）',
+          MInput(
+            key: const ValueKey('price-cache-input'),
+            controller: _cache,
+            hint: '未填默认按输入单价',
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 12),
+          child: Text(
+            '示例：输入 1k、输出 1k 时约 ${formatPrice(example.yuan)}',
+            style: ts(11.5, color: C.text4),
+          ),
+        ),
+        CtaBtn('保存单价', onTap: _save),
+        const SizedBox(height: 10),
+        CtaBtn(
+          '清空单价',
+          ghost: true,
+          onTap: () {
+            _in.clear();
+            _out.clear();
+            _cache.clear();
+            _save();
+          },
+        ),
+      ],
     );
   }
 }

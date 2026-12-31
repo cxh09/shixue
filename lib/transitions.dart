@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 ///  - 当前页按进度整屏水平位移（push 从右侧整屏滑入，pop 向右整屏滑出）；
 ///  - 底层旧页以 0.3× 视差同步位移（被覆盖时偏左 0.3 屏宽，露出时回到 0），
 ///    同时压暗蒙层在 32% 与 0 之间渐变（打开变暗、返回变亮）；
-///  - 左缘阴影与 320ms / 300ms 时长对三条路径一致；
+///  - 左缘阴影随滑出进度从浅到深，与 420ms / 400ms 时长对三条路径一致；
 ///  - 左边缘右滑时当前页 1:1 跟手，松手按进度（>50%）或甩动速度（>1 屏宽/秒）
 ///    决定返回或回弹，回弹/返回过程丝滑无跳变。
 ///
@@ -35,7 +35,14 @@ class ParallaxBackPageTransitionsBuilder extends PageTransitionsBuilder {
   /// 尾部用长减速柔和落位——比匀速衰减的 easeOutCubic 更有速度层次。
   /// 反向（返回 / 关闭）取镜像 1 - curve(1-v)，即先缓起再加速离场。
   static const Cubic kTransitionCurve = Cubic(0.2, 0.0, 0.0, 1.0);
-  static const Duration kTransitionDuration = Duration(milliseconds: 320);
+
+  /// 左缘渐变阴影透明度：随页面滑出进度从浅到深——滑动力度越大、页面被拖出越多，
+  /// 阴影越深（起步约 0.04，整屏滑出前最深约 0.22）。
+  static double edgeShadowOpacity(double frac) =>
+      (0.04 + 0.18 * frac.clamp(0.0, 1.0)).clamp(0.0, 0.22).toDouble();
+  // 打开 / 关闭转场时长：420 / 400ms——比常规 Material 转场稍慢半拍，
+  // 视差位移与压暗有更多时间呈现层次（用户反馈 320/300 偏快）。
+  static const Duration kTransitionDuration = Duration(milliseconds: 420);
 
   /// 原版 easeOutCubic 曲线：全屏弹层沿用原先的弹出动画，不跟随新转场曲线。
   static const Curve kLegacyCurve = Curves.easeOutCubic;
@@ -55,7 +62,7 @@ class ParallaxBackPageTransitionsBuilder extends PageTransitionsBuilder {
         : curve.transform(v).clamp(0.0, 1.0).toDouble();
   }
   static const Duration kReverseTransitionDuration = Duration(
-    milliseconds: 300,
+    milliseconds: 400,
   );
 
   @override
@@ -226,7 +233,8 @@ class _ParallaxBackView extends StatelessWidget {
                         child: ColoredBox(color: Color.fromRGBO(0, 0, 0, dim)),
                       ),
                     ),
-                  // 当前页滑出时左缘的轻量渐变阴影（无模糊重绘开销），增强层次。
+                  // 当前页滑出时左缘的轻量渐变阴影（无模糊重绘开销），增强层次：
+                  // 随滑出进度从浅到深，滑得越远阴影越深。
                   if (primaryFrac > 0.001)
                     Positioned(
                       left: 0,
@@ -244,7 +252,8 @@ class _ParallaxBackView extends StatelessWidget {
                                   0,
                                   0,
                                   0,
-                                  0.14 * (1 - primaryFrac).clamp(0.0, 1.0),
+                                  ParallaxBackPageTransitionsBuilder
+                                      .edgeShadowOpacity(primaryFrac),
                                 ),
                                 const Color(0x00000000),
                               ],
@@ -580,10 +589,47 @@ class _EdgeSwipeDismissState extends State<EdgeSwipeDismiss>
         AnimatedBuilder(
           animation: _c,
           child: widget.child,
-          builder: (context, child) => FractionalTranslation(
-            translation: Offset((1.0 - _c.value).clamp(0.0, 1.0), 0),
-            child: child,
-          ),
+          builder: (context, child) {
+            // 滑出进度（0=完全滑出，1=在位）：左缘阴影随进度从浅到深，
+            // 与路由页侧滑返回同一套公式，观感统一。
+            final frac = (1.0 - _c.value).clamp(0.0, 1.0).toDouble();
+            return FractionalTranslation(
+              translation: Offset(frac, 0),
+              child: Stack(
+                fit: StackFit.passthrough,
+                children: [
+                  child!,
+                  if (frac > 0.001)
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: 18,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                Color.fromRGBO(
+                                  0,
+                                  0,
+                                  0,
+                                  ParallaxBackPageTransitionsBuilder
+                                      .edgeShadowOpacity(frac),
+                                ),
+                                const Color(0x00000000),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
         ),
         Positioned(
           left: 0,
