@@ -121,4 +121,4 @@ flutter test test/learn_core_test.dart test/learn_core_integration_test.dart
 - **错题本复习依赖自评**（记住了/还不会），不是自动判分。
 - **练习推荐用示例题库**（高中四科）；换成学校/自己的题库效果更好。拍照识别（`server/`）未接进本 App。
 - **尚未做独立练习页**：`learnPracticePlan` / `learnPractice` 已暴露在 `AppState`，UI 目前只用了「按薄弱点换一批题」（走每日一题/现有题库）。
-- **验证环境**：当前锁要求 `dart >=3.12.0`、`flutter >=3.44.0`；本机验证使用 Flutter 3.50.4 / Dart 3.14.4（装在 `E:\flutter-3.50.4`，不进仓库）。该 SDK 下 `flutter pub get` 会新增/升级 8 个与 Flutter SDK 匹配的传递依赖（clock / intl / listen / matcher / meta / stack_trace / test_api / vector_math）；为保持分支干净，本次提交未包含 `pubspec.lock` 改动，合入后请用项目实际使用的 Flutter 版本跑一遍。验证结果：改动/新增文件 `dart analyze` 为 **0 error / 0 warning / 0 新增 info**；`flutter test` 全量 **493 项通过**（含新增的 62 项纯 Dart 自测与 2 个 `AppState` 接线测试）。
+- **验证环境**：当前锁要求 `dart >=3.12.0`、`flutter >=3.44.0`；本机验证使用另装的 Flutter 3.50.4 / Dart 3.14.4（SDK 不进仓库）。该 SDK 下 `flutter pub get` 会新增/升级 8 个与 Flutter SDK 匹配的传递依赖（clock / intl / listen / matcher / meta / stack_trace / test_api / vector_math）；为保持分支干净，分支未包含 `pubspec.lock` 改动，合入后请用项目实际使用的 Flutter 版本跑一遍。验证结果：改动/新增文件 `dart analyze` 为 **0 error / 0 warning / 0 新增 info**；`flutter test` 全量 **493 项通过**（含新增的 62 项纯 Dart 自测与 2 个 `AppState` 接线测试）。
