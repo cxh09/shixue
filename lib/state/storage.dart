@@ -221,6 +221,7 @@ extension StateStorage on AppState {
       'agentMemory': agentMemoryNotes.map((e) => e.toJson()).toList(),
       'personalDescription': personalDescription,
       'memory': memory.toJson(),
+      if (learnCore.hasLog) 'learnCore': learnCore.toJson(),
       'mistakes': mistakes.map((e) => e.toJson()).toList(),
       'scanHistory': scanHistoryItems,
       'feedbacks': feedbacks,
@@ -451,6 +452,7 @@ extension StateStorage on AppState {
       const knownKeys = {
         'profile',
         'memory',
+        'learnCore',
         'history',
         'mistakes',
         'scanHistory',
@@ -587,6 +589,10 @@ extension StateStorage on AppState {
             .take(100)
             .toList();
       }
+      Map<String, dynamic>? newLearnCore;
+      if (map['learnCore'] is Map) {
+        newLearnCore = Map<String, dynamic>.from(map['learnCore'] as Map);
+      }
       SingleForm? newSingleDraft;
       ExamForm? newExamDraft;
       if (map['drafts'] is Map) {
@@ -623,6 +629,13 @@ extension StateStorage on AppState {
           currentId = '';
         }
         if (newMistakes != null) mistakes = newMistakes;
+        // 模型日志：整体替换；备份没有 learnCore 时清空，稍后由历史/错题回填
+        learnCore.clear();
+        if (newLearnCore != null) {
+          try {
+            learnCore.restore(newLearnCore);
+          } catch (_) {}
+        }
         if (newScanHistory != null) scanHistoryItems = newScanHistory;
         if (newFeedbacks != null) feedbacks = newFeedbacks;
         if (newSettings != null) {
@@ -675,6 +688,12 @@ extension StateStorage on AppState {
               added++;
             }
           }
+        }
+        // 模型日志按 itemId 合并（本机观测保留，补入备份新增的观测）
+        if (newLearnCore != null) {
+          try {
+            learnCore.merge(newLearnCore);
+          } catch (_) {}
         }
         if (newFavs != null) {
           final ids = htmlFavs.map((f) => f.id).toSet();
@@ -755,6 +774,10 @@ extension StateStorage on AppState {
           settings.llmVisionModel = newSettings.llmVisionModel;
         }
       }
+      // 补全观测：旧备份没有 learnCore、或合并导入带入新历史/错题时，按 itemId 幂等回填
+      try {
+        await stBackfillLearnCore(save: false);
+      } catch (_) {}
       await stSaveAll();
       stRefreshStats();
       await stRefreshDevice();
@@ -783,6 +806,7 @@ extension StateStorage on AppState {
         (profile.name.trim().isNotEmpty && profile.name != '高三学习者') ||
         askSessions.any((s) => AskSession.hasUser(s.messages)) ||
         memory.weak.isNotEmpty ||
+        learnCore.hasLog ||
         settings.llmKey.trim().isNotEmpty;
   }
 
@@ -837,6 +861,7 @@ extension StateStorage on AppState {
     stInitAskSessions();
     history = [];
     mistakes = [];
+    learnCore.clear();
     htmlFavs = [];
     agentMemoryNotes = [];
     personalDescription = '';

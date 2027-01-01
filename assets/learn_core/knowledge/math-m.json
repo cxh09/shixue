@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "version": "0.1",
+    "subject": "数学",
+    "stage": "高中",
+    "curriculum": "人教A版 / 新高考",
+    "updated": "2026-12-12",
+    "nodeCount": 40,
+    "edgeCount": 48,
+    "confusableCount": 8,
+    "notes": [
+      "高中数学按集合逻辑、函数、三角、数列、立体几何、解析几何、概率统计、导数、向量复数、思想方法十条线组织",
+      "grade 取 10/11/12，仅作教材顺序标签；依赖不允许年级倒挂"
+    ]
+  },
+  "nodes": [
+    {"id":"HM01","name":"集合运算","branch":"集合与逻辑","grade":10,"level":1,"kind":"技能","prereqs":[],"summary":"集合表示、交集并集补集、子集关系"},
+    {"id":"HM02","name":"命题与量词","branch":"集合与逻辑","grade":10,"level":1,"kind":"概念","prereqs":[{"id":"HM01","w":0.3}],"summary":"命题否定、全称量词存在量词、否命题"},
+    {"id":"HM03","name":"充分必要条件","branch":"集合与逻辑","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"HM02","w":0.8}],"summary":"充分必要充要、集合包含与条件关系"},
+
+    {"id":"HM04","name":"函数概念与性质","branch":"函数","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"定义域值域、单调性奇偶性、分段函数"},
+    {"id":"HM05","name":"指数与对数运算","branch":"函数","grade":10,"level":1,"kind":"技能","prereqs":[],"summary":"指数幂、对数运算法则、换底公式"},
+    {"id":"HM06","name":"指数函数与对数函数","branch":"函数","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"HM04","w":0.7},{"id":"HM05","w":0.7}],"summary":"图象性质、单调性、比较大小"},
+    {"id":"HM07","name":"函数图象变换","branch":"函数","grade":10,"level":2,"kind":"方法","prereqs":[{"id":"HM04","w":0.8}],"summary":"平移伸缩对称、由图象求解析式"},
+    {"id":"HM08","name":"函数零点与二分法","branch":"函数","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"HM06","w":0.6},{"id":"HM04","w":0.7}],"summary":"零点存在定理、二分法、零点个数"},
+    {"id":"HM09","name":"函数建模","branch":"函数","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"HM06","w":0.5},{"id":"HM08","w":0.5}],"summary":"实际问题的函数拟合、最优化"},
+
+    {"id":"HM10","name":"任意角与弧度制","branch":"三角","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"角的概念、弧度与角度互化、扇形弧长面积"},
+    {"id":"HM11","name":"三角函数定义与诱导公式","branch":"三角","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"HM10","w":0.9}],"summary":"单位圆定义、同角关系、诱导公式"},
+    {"id":"HM12","name":"三角函数图象与性质","branch":"三角","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"HM11","w":0.9}],"summary":"周期振幅相位、单调区间、对称轴"},
+    {"id":"HM13","name":"两角和差与倍角公式","branch":"三角","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"HM11","w":0.8}],"summary":"和差角、二倍角、辅助角公式"},
+    {"id":"HM14","name":"解三角形","branch":"三角","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"HM13","w":0.7},{"id":"HM12","w":0.6}],"summary":"正弦定理、余弦定理、面积公式"},
+
+    {"id":"HM15","name":"数列概念与通项","branch":"数列","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"HM04","w":0.5}],"summary":"数列表示、递推公式、前 n 项和"},
+    {"id":"HM16","name":"等差数列","branch":"数列","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"HM15","w":0.9}],"summary":"通项公式、前 n 项和、等差中项"},
+    {"id":"HM17","name":"等比数列","branch":"数列","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"HM15","w":0.9},{"id":"HM05","w":0.4}],"summary":"通项公式、前 n 项和、等比中项"},
+    {"id":"HM18","name":"数列求和","branch":"数列","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"HM16","w":0.7},{"id":"HM17","w":0.7}],"summary":"裂项相消、错位相减、分组求和"},
+    {"id":"HM19","name":"数列综合","branch":"数列","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"HM18","w":0.9},{"id":"HM08","w":0.3}],"summary":"数列与不等式、递推与构造"},
+
+    {"id":"HM20","name":"空间几何体与三视图","branch":"立体几何","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"柱锥台球、表面积体积、三视图"},
+    {"id":"HM21","name":"点线面位置关系","branch":"立体几何","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"HM20","w":0.6}],"summary":"异面直线、线面关系、平面基本性质"},
+    {"id":"HM22","name":"平行与垂直判定","branch":"立体几何","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"HM21","w":0.9}],"summary":"线面平行垂直、面面平行垂直、证明书写"},
+    {"id":"HM23","name":"空间角与距离","branch":"立体几何","grade":11,"level":3,"kind":"技能","prereqs":[{"id":"HM22","w":0.9}],"summary":"线线角、线面角、二面角、点面距"},
+    {"id":"HM24","name":"空间向量","branch":"立体几何","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"HM23","w":0.6}],"summary":"坐标表示、法向量、用向量求角与距离"},
+
+    {"id":"HM25","name":"直线与圆","branch":"解析几何","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"HM04","w":0.4}],"summary":"直线方程、圆方程、位置关系、弦长"},
+    {"id":"HM26","name":"椭圆","branch":"解析几何","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"HM25","w":0.7}],"summary":"定义、标准方程、几何性质、离心率"},
+    {"id":"HM27","name":"双曲线","branch":"解析几何","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"HM25","w":0.7}],"summary":"定义、标准方程、渐近线、离心率"},
+    {"id":"HM28","name":"抛物线","branch":"解析几何","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"HM25","w":0.7}],"summary":"定义、标准方程、焦点准线、焦半径"},
+    {"id":"HM29","name":"直线与圆锥曲线","branch":"解析几何","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"HM26","w":0.7},{"id":"HM27","w":0.6},{"id":"HM28","w":0.6}],"summary":"联立方程、韦达定理、弦长面积、定点定值"},
+
+    {"id":"HM30","name":"计数原理与二项式","branch":"概率统计","grade":11,"level":2,"kind":"技能","prereqs":[],"summary":"分类分步计数、排列组合、二项式定理"},
+    {"id":"HM31","name":"概率","branch":"概率统计","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"HM30","w":0.7}],"summary":"古典概型、互斥独立、条件概率"},
+    {"id":"HM32","name":"随机变量与分布","branch":"概率统计","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"HM31","w":0.9}],"summary":"分布列、期望方差、二项分布正态分布"},
+    {"id":"HM33","name":"统计与统计案例","branch":"概率统计","grade":11,"level":2,"kind":"方法","prereqs":[{"id":"HM31","w":0.5}],"summary":"抽样、回归直线、独立性检验"},
+
+    {"id":"HM34","name":"导数概念与运算","branch":"导数","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"HM04","w":0.6}],"summary":"导数定义、求导公式、切线方程"},
+    {"id":"HM35","name":"导数与单调性极值","branch":"导数","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"HM34","w":0.9}],"summary":"单调区间、极值最值、含参讨论"},
+    {"id":"HM36","name":"导数与不等式零点","branch":"导数","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"HM35","w":0.9},{"id":"HM08","w":0.5}],"summary":"恒成立、存在性、零点个数、证明不等式"},
+
+    {"id":"HM37","name":"平面向量","branch":"向量与复数","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"HM20","w":0.3}],"summary":"线性运算、数量积、坐标运算、夹角"},
+    {"id":"HM38","name":"复数","branch":"向量与复数","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"HM05","w":0.4}],"summary":"复数概念、四则运算、模与共轭"},
+
+    {"id":"HM39","name":"函数与方程思想","branch":"思想方法","grade":12,"level":3,"kind":"思想","prereqs":[{"id":"HM36","w":0.4},{"id":"HM29","w":0.3},{"id":"HM19","w":0.3}],"summary":"构造函数、方程转化、参数分离"},
+    {"id":"HM40","name":"数形结合与分类讨论","branch":"思想方法","grade":12,"level":3,"kind":"思想","prereqs":[{"id":"HM29","w":0.4},{"id":"HM36","w":0.3},{"id":"HM33","w":0.3}],"summary":"图象辅助、按参数与位置分类"}
+  ],
+  "confusable": [
+    {"a":"HM06","b":"HM07","w":0.5,"why":"指对函数性质与图象变换混用"},
+    {"a":"HM16","b":"HM17","w":0.6,"why":"等差与等比数列公式记混"},
+    {"a":"HM26","b":"HM27","w":0.6,"why":"椭圆与双曲线的 a b c 关系不同"},
+    {"a":"HM35","b":"HM36","w":0.6,"why":"极值问题与不等式证明方法混用"},
+    {"a":"HM21","b":"HM22","w":0.5,"why":"位置关系判断与平行垂直证明层次不同"},
+    {"a":"HM31","b":"HM32","w":0.5,"why":"古典概型与随机变量分布混淆"},
+    {"a":"HM37","b":"HM38","w":0.4,"why":"向量与复数运算形式相似"},
+    {"a":"HM25","b":"HM29","w":0.5,"why":"直线与圆、直线与圆锥曲线方法混用"}
+  ]
+}

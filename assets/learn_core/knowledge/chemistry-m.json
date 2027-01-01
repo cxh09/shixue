@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "version": "0.1",
+    "subject": "化学",
+    "stage": "高中",
+    "curriculum": "人教版 / 新高考",
+    "updated": "2026-12-12",
+    "nodeCount": 31,
+    "edgeCount": 35,
+    "confusableCount": 6,
+    "notes": [
+      "高中化学按物质结构、反应原理、能量电化学、无机元素、有机化学、实验六条线组织",
+      "grade 取 10/11/12，仅为教材顺序标签；依赖不允许年级倒挂"
+    ]
+  },
+  "nodes": [
+    {"id":"CM01","name":"原子结构与元素周期律","branch":"物质结构","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"电子排布、周期表结构、半径与金属性递变"},
+    {"id":"CM02","name":"化学键与分子结构","branch":"物质结构","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"CM01","w":0.8}],"summary":"离子键共价键、电子式、分子空间构型"},
+    {"id":"CM03","name":"晶体类型与性质","branch":"物质结构","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM02","w":0.8}],"summary":"离子晶体分子晶体原子晶体金属晶体、熔沸点"},
+    {"id":"CM04","name":"物质的量","branch":"物质结构","grade":10,"level":1,"kind":"技能","prereqs":[],"summary":"摩尔、阿伏加德罗常数、摩尔质量"},
+    {"id":"CM05","name":"气体摩尔体积与阿伏加德罗定律","branch":"物质结构","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"CM04","w":0.9}],"summary":"标准状况 22.4 L/mol、气体体积换算"},
+
+    {"id":"CM06","name":"氧化还原反应","branch":"反应原理","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"CM04","w":0.4}],"summary":"化合价升降、电子转移、氧化剂还原剂"},
+    {"id":"CM07","name":"离子反应与离子方程式","branch":"反应原理","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"CM06","w":0.6}],"summary":"电解质、离子方程式书写、离子共存"},
+    {"id":"CM08","name":"化学反应速率","branch":"反应原理","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM07","w":0.4}],"summary":"速率表示、影响因素、活化能"},
+    {"id":"CM09","name":"化学平衡","branch":"反应原理","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"CM08","w":0.9}],"summary":"平衡状态、勒夏特列原理、平衡常数"},
+    {"id":"CM10","name":"弱电解质电离平衡","branch":"反应原理","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"CM09","w":0.7}],"summary":"电离平衡、电离常数、强弱电解质"},
+    {"id":"CM11","name":"水的电离与pH","branch":"反应原理","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"CM10","w":0.8}],"summary":"Kw、pH 计算、酸碱中和"},
+    {"id":"CM12","name":"盐类水解","branch":"反应原理","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"CM11","w":0.8}],"summary":"水解规律、离子浓度比较、应用"},
+    {"id":"CM13","name":"沉淀溶解平衡","branch":"反应原理","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"CM12","w":0.7}],"summary":"溶度积、沉淀转化、沉淀生成判断"},
+
+    {"id":"CM14","name":"反应热与盖斯定律","branch":"能量与电化学","grade":11,"level":2,"kind":"方法","prereqs":[{"id":"CM06","w":0.5}],"summary":"焓变、热化学方程式、盖斯定律"},
+    {"id":"CM15","name":"原电池","branch":"能量与电化学","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM06","w":0.8},{"id":"CM14","w":0.5}],"summary":"正负极、电子流向、电极反应式"},
+    {"id":"CM16","name":"电解池","branch":"能量与电化学","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"CM15","w":0.8}],"summary":"电解原理、放电顺序、电解应用"},
+
+    {"id":"CM17","name":"钠及其化合物","branch":"无机元素","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"钠、氧化钠过氧化钠、碳酸钠碳酸氢钠"},
+    {"id":"CM18","name":"铁及其化合物","branch":"无机元素","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"CM06","w":0.5},{"id":"CM17","w":0.4}],"summary":"亚铁铁离子、氢氧化物、检验与转化"},
+    {"id":"CM19","name":"铝及其化合物","branch":"无机元素","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"CM18","w":0.7},{"id":"CM07","w":0.5}],"summary":"两性氧化物氢氧化物、铝热反应、图像"},
+    {"id":"CM20","name":"氯及其化合物","branch":"无机元素","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"CM06","w":0.5}],"summary":"氯气性质、次氯酸、氯离子检验"},
+    {"id":"CM21","name":"硫及其化合物","branch":"无机元素","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM20","w":0.5},{"id":"CM06","w":0.5}],"summary":"二氧化硫、硫酸、浓硫酸性质"},
+    {"id":"CM22","name":"氮及其化合物","branch":"无机元素","grade":11,"level":3,"kind":"概念","prereqs":[{"id":"CM21","w":0.6},{"id":"CM06","w":0.5}],"summary":"氨、硝酸、氮氧化物与环境"},
+    {"id":"CM23","name":"硅与无机非金属材料","branch":"无机元素","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM03","w":0.5},{"id":"CM20","w":0.4}],"summary":"二氧化硅、硅酸盐、新型材料"},
+
+    {"id":"CM24","name":"有机物结构与同分异构","branch":"有机化学","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM02","w":0.6}],"summary":"官能团、同系物、同分异构体书写"},
+    {"id":"CM25","name":"烃","branch":"有机化学","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"CM24","w":0.8}],"summary":"烷烯炔芳香烃、取代加成氧化"},
+    {"id":"CM26","name":"烃的衍生物","branch":"有机化学","grade":11,"level":3,"kind":"概念","prereqs":[{"id":"CM25","w":0.9}],"summary":"卤代烃醇醛酸酯、官能团转化"},
+    {"id":"CM27","name":"有机反应类型","branch":"有机化学","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"CM26","w":0.8}],"summary":"取代加成消去氧化还原缩聚"},
+    {"id":"CM28","name":"有机合成与推断","branch":"有机化学","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"CM27","w":0.9},{"id":"CM24","w":0.6}],"summary":"合成路线、逆推、官能团保护"},
+
+    {"id":"CM29","name":"常见仪器与实验安全","branch":"实验","grade":10,"level":1,"kind":"技能","prereqs":[],"summary":"仪器使用、基本操作、事故处理"},
+    {"id":"CM30","name":"物质的分离提纯与检验","branch":"实验","grade":11,"level":2,"kind":"方法","prereqs":[{"id":"CM29","w":0.7}],"summary":"过滤蒸馏萃取分液、离子检验"},
+    {"id":"CM31","name":"定量实验与误差分析","branch":"实验","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"CM30","w":0.7},{"id":"CM04","w":0.6}],"summary":"滴定、配制、误差判断与数据处理"}
+  ],
+  "confusable": [
+    {"a":"CM06","b":"CM07","w":0.6,"why":"氧化还原与离子反应判断依据不同"},
+    {"a":"CM09","b":"CM10","w":0.5,"why":"化学平衡与电离平衡适用对象不同"},
+    {"a":"CM11","b":"CM12","w":0.6,"why":"水的电离与盐类水解的 pH 判断易混"},
+    {"a":"CM15","b":"CM16","w":0.6,"why":"原电池与电解池的电极判断相反"},
+    {"a":"CM24","b":"CM25","w":0.5,"why":"同分异构与同系物概念混淆"},
+    {"a":"CM25","b":"CM26","w":0.5,"why":"烃与烃的衍生物官能团性质混记"}
+  ]
+}

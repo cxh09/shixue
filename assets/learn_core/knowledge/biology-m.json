@@ -1,0 +1,61 @@
+{
+  "meta": {
+    "version": "0.1",
+    "subject": "生物",
+    "stage": "高中",
+    "curriculum": "人教版 / 新高考",
+    "updated": "2026-12-12",
+    "nodeCount": 30,
+    "edgeCount": 32,
+    "confusableCount": 6,
+    "notes": [
+      "高中生物按分子与细胞、遗传与进化、稳态与调节、生态、生物技术、实验六条线组织",
+      "grade 取 10/11/12，仅为教材顺序标签；依赖不允许年级倒挂"
+    ]
+  },
+  "nodes": [
+    {"id":"BM01","name":"细胞的分子组成","branch":"分子与细胞","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"水无机盐、糖类脂质、蛋白质核酸"},
+    {"id":"BM02","name":"细胞的结构","branch":"分子与细胞","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"BM01","w":0.5}],"summary":"细胞膜、细胞器、细胞核、原核与真核"},
+    {"id":"BM03","name":"物质跨膜运输","branch":"分子与细胞","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"BM02","w":0.9}],"summary":"自由扩散、协助扩散、主动运输、胞吞胞吐"},
+    {"id":"BM04","name":"酶与ATP","branch":"分子与细胞","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"BM01","w":0.5}],"summary":"酶特性、影响因素、ATP 结构与应用"},
+    {"id":"BM05","name":"细胞呼吸","branch":"分子与细胞","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"BM04","w":0.8}],"summary":"有氧呼吸三阶段、无氧呼吸、影响因素"},
+    {"id":"BM06","name":"光合作用","branch":"分子与细胞","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"BM04","w":0.8},{"id":"BM02","w":0.5}],"summary":"光反应暗反应、色素、影响因素与曲线"},
+    {"id":"BM07","name":"细胞增殖与有丝分裂","branch":"分子与细胞","grade":10,"level":3,"kind":"技能","prereqs":[{"id":"BM02","w":0.8}],"summary":"细胞周期、各期特征、染色体数目变化"},
+    {"id":"BM08","name":"细胞分化衰老凋亡","branch":"分子与细胞","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"BM07","w":0.8}],"summary":"细胞分化、全能性、衰老与凋亡、癌变"},
+
+    {"id":"BM09","name":"减数分裂与受精","branch":"遗传与进化","grade":11,"level":3,"kind":"技能","prereqs":[{"id":"BM07","w":0.8}],"summary":"减数两次分裂、同源染色体、配子多样性"},
+    {"id":"BM10","name":"孟德尔遗传定律","branch":"遗传与进化","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"BM09","w":0.7}],"summary":"分离定律、自由组合定律、概率计算"},
+    {"id":"BM11","name":"基因在染色体上","branch":"遗传与进化","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"BM10","w":0.7}],"summary":"伴性遗传、系谱图、基因定位"},
+    {"id":"BM12","name":"DNA结构与复制","branch":"遗传与进化","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"BM01","w":0.5}],"summary":"双螺旋、碱基互补、半保留复制"},
+    {"id":"BM13","name":"基因表达","branch":"遗传与进化","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"BM12","w":0.9}],"summary":"转录翻译、密码子、中心法则"},
+    {"id":"BM14","name":"基因突变与重组","branch":"遗传与进化","grade":11,"level":3,"kind":"概念","prereqs":[{"id":"BM13","w":0.8}],"summary":"突变类型、基因重组、意义"},
+    {"id":"BM15","name":"染色体变异与育种","branch":"遗传与进化","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"BM14","w":0.7},{"id":"BM10","w":0.5}],"summary":"结构数目变异、多倍体、育种方法"},
+    {"id":"BM16","name":"生物进化与基因频率","branch":"遗传与进化","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"BM15","w":0.6},{"id":"BM10","w":0.4}],"summary":"自然选择、种群基因频率、隔离与物种形成"},
+
+    {"id":"BM17","name":"内环境与稳态","branch":"稳态与调节","grade":11,"level":1,"kind":"概念","prereqs":[],"summary":"血浆组织液淋巴、理化性质、稳态调节"},
+    {"id":"BM18","name":"神经调节","branch":"稳态与调节","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"BM17","w":0.7}],"summary":"反射弧、兴奋传导、突触传递"},
+    {"id":"BM19","name":"体液调节","branch":"稳态与调节","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"BM17","w":0.7},{"id":"BM18","w":0.5}],"summary":"激素分级调节、血糖体温水盐调节"},
+    {"id":"BM20","name":"免疫调节","branch":"稳态与调节","grade":11,"level":3,"kind":"概念","prereqs":[{"id":"BM17","w":0.6}],"summary":"非特异性特异性免疫、体液免疫细胞免疫、免疫失调"},
+    {"id":"BM21","name":"植物激素调节","branch":"稳态与调节","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"BM03","w":0.4}],"summary":"生长素、其他激素、协同拮抗"},
+
+    {"id":"BM22","name":"种群与群落","branch":"生态","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"BM17","w":0.3}],"summary":"种群密度、群落结构、演替"},
+    {"id":"BM23","name":"生态系统结构与能量流动","branch":"生态","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"BM22","w":0.8}],"summary":"营养结构、能量传递效率、金字塔"},
+    {"id":"BM24","name":"物质循环与信息传递","branch":"生态","grade":12,"level":3,"kind":"概念","prereqs":[{"id":"BM23","w":0.8}],"summary":"碳氮循环、信息种类与作用"},
+    {"id":"BM25","name":"生态环境保护","branch":"生态","grade":12,"level":2,"kind":"概念","prereqs":[{"id":"BM24","w":0.7}],"summary":"生物多样性、生态工程、可持续发展"},
+
+    {"id":"BM26","name":"发酵工程","branch":"生物技术","grade":12,"level":2,"kind":"技能","prereqs":[{"id":"BM05","w":0.5}],"summary":"微生物培养、发酵条件、灭菌与计数"},
+    {"id":"BM27","name":"基因工程","branch":"生物技术","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"BM13","w":0.6}],"summary":"工具酶、载体、步骤、应用与安全"},
+    {"id":"BM28","name":"细胞工程","branch":"生物技术","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"BM08","w":0.6}],"summary":"植物组织培养、动物细胞培养、克隆与融合"},
+
+    {"id":"BM29","name":"显微观察与染色","branch":"实验","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"BM02","w":0.6}],"summary":"显微镜操作、装片、染色剂选择"},
+    {"id":"BM30","name":"实验设计与变量控制","branch":"实验","grade":11,"level":2,"kind":"方法","prereqs":[{"id":"BM29","w":0.5}],"summary":"自变量因变量、对照组、结果与结论"}
+  ],
+  "confusable": [
+    {"a":"BM05","b":"BM06","w":0.7,"why":"细胞呼吸与光合作用物质能量变化方向相反"},
+    {"a":"BM09","b":"BM07","w":0.6,"why":"减数分裂与有丝分裂染色体行为混淆"},
+    {"a":"BM10","b":"BM11","w":0.5,"why":"常染色体遗传与伴性遗传判断易混"},
+    {"a":"BM13","b":"BM14","w":0.5,"why":"基因表达与基因突变层次不同"},
+    {"a":"BM18","b":"BM19","w":0.5,"why":"神经调节与体液调节途径混淆"},
+    {"a":"BM23","b":"BM24","w":0.6,"why":"能量流动与物质循环特点记反"}
+  ]
+}

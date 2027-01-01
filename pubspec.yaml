@@ -15,7 +15,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.6.37+137
+version: 1.6.38+138
 environment:
   sdk: ">=3.8.0 <4.0.0"
 
@@ -102,6 +102,16 @@ flutter:
     - assets/moyu_emblem.png
     # 开发者选项 → 设备检测 → 常用工具 → WebView 检测（单文件离线页面）
     - webview_info.html
+    # 学习分析核心：高中四科知识图 + 示例题库（lib/learn_core 用）
+    - assets/learn_core/subjects.json
+    - assets/learn_core/knowledge/math-m.json
+    - assets/learn_core/knowledge/physics-m.json
+    - assets/learn_core/knowledge/chemistry-m.json
+    - assets/learn_core/knowledge/biology-m.json
+    - assets/learn_core/items/math-m.json
+    - assets/learn_core/items/physics-m.json
+    - assets/learn_core/items/chemistry-m.json
+    - assets/learn_core/items/biology-m.json
 
   fonts:
     - family: HarmonyOS Sans SC

@@ -1,0 +1,409 @@
+[
+  {
+    "id": "CM-01", "branch": "物质结构", "kind": "single", "level": 1,
+    "stem": "同周期主族元素从左到右，原子半径的变化趋势是",
+    "options": [
+      { "key": "A", "text": "逐渐减小" },
+      { "key": "B", "text": "逐渐增大" },
+      { "key": "C", "text": "先增大后减小" },
+      { "key": "D", "text": "保持不变" }
+    ],
+    "answer": "A", "solution": "同周期从左到右核电荷数增大，对核外电子吸引增强，原子半径逐渐减小",
+    "b": -0.1, "g": 0.25,
+    "cov": [{ "kp": "CM01", "w": 1 }]
+  },
+  {
+    "id": "CM-02", "branch": "物质结构", "kind": "single", "level": 2,
+    "stem": "氯化钠中钠离子与氯离子之间的化学键是",
+    "options": [
+      { "key": "A", "text": "离子键" },
+      { "key": "B", "text": "极性共价键" },
+      { "key": "C", "text": "非极性共价键" },
+      { "key": "D", "text": "金属键" }
+    ],
+    "answer": "A", "solution": "NaCl 由 Na⁺ 和 Cl⁻ 通过静电作用结合，属于离子键",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "CM02", "w": 0.9 }, { "kp": "CM01", "w": 0.1 }]
+  },
+  {
+    "id": "CM-03", "branch": "物质结构", "kind": "single", "level": 1,
+    "stem": "18 g 水的物质的量是（H-1，O-16）",
+    "options": [
+      { "key": "A", "text": "0.5 mol" },
+      { "key": "B", "text": "1 mol" },
+      { "key": "C", "text": "2 mol" },
+      { "key": "D", "text": "18 mol" }
+    ],
+    "answer": "B", "solution": "水的摩尔质量为 18 g/mol，n=m/M=18/18=1 mol",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "CM04", "w": 1 }]
+  },
+  {
+    "id": "CM-04", "branch": "物质结构", "kind": "single", "level": 2,
+    "stem": "标准状况下，22.4 L 氮气的物质的量是",
+    "options": [
+      { "key": "A", "text": "0.5 mol" },
+      { "key": "B", "text": "1 mol" },
+      { "key": "C", "text": "2 mol" },
+      { "key": "D", "text": "22.4 mol" }
+    ],
+    "answer": "B", "solution": "标准状况下气体摩尔体积约为 22.4 L/mol，n=V/Vm=1 mol",
+    "b": -0.1, "g": 0.25,
+    "cov": [{ "kp": "CM05", "w": 0.9 }, { "kp": "CM04", "w": 0.1 }]
+  },
+  {
+    "id": "CM-05", "branch": "反应原理", "kind": "single", "level": 2,
+    "stem": "氧化还原反应的本质是",
+    "options": [
+      { "key": "A", "text": "电子的转移" },
+      { "key": "B", "text": "氧元素的得失" },
+      { "key": "C", "text": "化合价的升降" },
+      { "key": "D", "text": "分子的分裂" }
+    ],
+    "answer": "A", "solution": "氧化还原反应的本质是电子转移，化合价升降是外在表现",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM06", "w": 1 }],
+    "trap": [{ "opt": "C", "kp": "CM06", "lr": 0.4 }]
+  },
+  {
+    "id": "CM-06", "branch": "反应原理", "kind": "single", "level": 2,
+    "stem": "离子方程式 H⁺ + OH⁻ → H₂O 表示的是",
+    "options": [
+      { "key": "A", "text": "强酸与强碱反应生成可溶性盐和水" },
+      { "key": "B", "text": "所有酸碱中和反应" },
+      { "key": "C", "text": "弱酸与强碱反应" },
+      { "key": "D", "text": "酸与盐反应" }
+    ],
+    "answer": "A", "solution": "该离子方程式表示强酸与强碱生成可溶性盐和水的反应；弱酸不能拆成 H⁺",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "CM07", "w": 1 }]
+  },
+  {
+    "id": "CM-07", "branch": "反应原理", "kind": "single", "level": 2,
+    "stem": "在其他条件不变时，升高温度对化学反应速率的影响是",
+    "options": [
+      { "key": "A", "text": "通常加快反应速率" },
+      { "key": "B", "text": "通常减慢反应速率" },
+      { "key": "C", "text": "不影响反应速率" },
+      { "key": "D", "text": "只影响平衡不影响速率" }
+    ],
+    "answer": "A", "solution": "升高温度使活化分子百分数增大，反应速率通常加快",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "CM08", "w": 1 }]
+  },
+  {
+    "id": "CM-08", "branch": "反应原理", "kind": "single", "level": 3,
+    "stem": "对于有气体参加的可逆反应，增大压强时平衡",
+    "options": [
+      { "key": "A", "text": "向气体分子数减小的方向移动" },
+      { "key": "B", "text": "向气体分子数增大的方向移动" },
+      { "key": "C", "text": "不发生移动" },
+      { "key": "D", "text": "先正移后逆移" }
+    ],
+    "answer": "A", "solution": "增大压强，平衡向气体分子数减小（即压强减小）的方向移动，这是勒夏特列原理",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "CM09", "w": 0.9 }, { "kp": "CM08", "w": 0.1 }]
+  },
+  {
+    "id": "CM-09", "branch": "反应原理", "kind": "single", "level": 2,
+    "stem": "0.01 mol/L 盐酸的 pH 是",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "2" },
+      { "key": "C", "text": "12" },
+      { "key": "D", "text": "13" }
+    ],
+    "answer": "B", "solution": "盐酸完全电离，c(H⁺)=0.01 mol/L，pH=−lg0.01=2",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "CM11", "w": 1 }]
+  },
+  {
+    "id": "CM-10", "branch": "反应原理", "kind": "single", "level": 3,
+    "stem": "碳酸钠溶液显碱性，主要原因是",
+    "options": [
+      { "key": "A", "text": "碳酸根离子水解产生 OH⁻" },
+      { "key": "B", "text": "碳酸钠电离出 OH⁻" },
+      { "key": "C", "text": "碳酸钠与水发生氧化还原反应" },
+      { "key": "D", "text": "碳酸钠是强碱" }
+    ],
+    "answer": "A", "solution": "CO₃²⁻ 是弱酸根，发生水解结合 H⁺ 产生 OH⁻，使溶液显碱性",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "CM12", "w": 0.9 }, { "kp": "CM11", "w": 0.1 }],
+    "trap": [{ "opt": "B", "kp": "CM12", "lr": 0.4 }]
+  },
+  {
+    "id": "CM-11", "branch": "能量与电化学", "kind": "single", "level": 1,
+    "stem": "放热反应的焓变 ΔH",
+    "options": [
+      { "key": "A", "text": "大于 0" },
+      { "key": "B", "text": "小于 0" },
+      { "key": "C", "text": "等于 0" },
+      { "key": "D", "text": "无法判断" }
+    ],
+    "answer": "B", "solution": "放热反应释放能量，生成物总能量低于反应物，ΔH<0",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "CM14", "w": 1 }]
+  },
+  {
+    "id": "CM-12", "branch": "能量与电化学", "kind": "single", "level": 2,
+    "stem": "在原电池中，负极发生的反应是",
+    "options": [
+      { "key": "A", "text": "氧化反应" },
+      { "key": "B", "text": "还原反应" },
+      { "key": "C", "text": "中和反应" },
+      { "key": "D", "text": "水解反应" }
+    ],
+    "answer": "A", "solution": "原电池负极失电子发生氧化反应，正极得电子发生还原反应",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM15", "w": 1 }],
+    "trap": [{ "opt": "B", "kp": "CM15", "lr": 0.4 }]
+  },
+  {
+    "id": "CM-13", "branch": "能量与电化学", "kind": "single", "level": 3,
+    "stem": "在电解池中，与电源正极相连的阳极发生的反应是",
+    "options": [
+      { "key": "A", "text": "氧化反应" },
+      { "key": "B", "text": "还原反应" },
+      { "key": "C", "text": "先氧化后还原" },
+      { "key": "D", "text": "不发生反应" }
+    ],
+    "answer": "A", "solution": "电解池阳极与电源正极相连，阴离子失电子发生氧化反应；阴极发生还原反应",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "CM16", "w": 0.9 }, { "kp": "CM15", "w": 0.1 }]
+  },
+  {
+    "id": "CM-14", "branch": "无机元素", "kind": "single", "level": 2,
+    "stem": "过氧化钠与二氧化碳反应，除生成碳酸钠外还生成",
+    "options": [
+      { "key": "A", "text": "氧气" },
+      { "key": "B", "text": "氢气" },
+      { "key": "C", "text": "一氧化碳" },
+      { "key": "D", "text": "水" }
+    ],
+    "answer": "A", "solution": "2Na₂O₂+2CO₂→2Na₂CO₃+O₂，可用于呼吸面具供氧",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "CM17", "w": 1 }]
+  },
+  {
+    "id": "CM-15", "branch": "无机元素", "kind": "single", "level": 2,
+    "stem": "检验溶液中是否含有 Fe³⁺，常用的试剂是",
+    "options": [
+      { "key": "A", "text": "KSCN 溶液" },
+      { "key": "B", "text": "石蕊试液" },
+      { "key": "C", "text": "澄清石灰水" },
+      { "key": "D", "text": "氯化钡溶液" }
+    ],
+    "answer": "A", "solution": "Fe³⁺ 遇 KSCN 溶液变血红色，这是检验 Fe³⁺ 的特征反应",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM18", "w": 1 }]
+  },
+  {
+    "id": "CM-16", "branch": "无机元素", "kind": "single", "level": 2,
+    "stem": "实验室用二氧化锰与浓盐酸制取氯气，反应需要",
+    "options": [
+      { "key": "A", "text": "加热" },
+      { "key": "B", "text": "加水稀释" },
+      { "key": "C", "text": "通入氮气" },
+      { "key": "D", "text": "降温" }
+    ],
+    "answer": "A", "solution": "MnO₂+4HCl(浓) 加热→MnCl₂+Cl₂↑+2H₂O，需要加热",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "CM20", "w": 1 }]
+  },
+  {
+    "id": "CM-17", "branch": "无机元素", "kind": "single", "level": 3,
+    "stem": "铜与浓硝酸反应生成的红棕色气体是",
+    "options": [
+      { "key": "A", "text": "NO" },
+      { "key": "B", "text": "NO₂" },
+      { "key": "C", "text": "N₂O" },
+      { "key": "D", "text": "NH₃" }
+    ],
+    "answer": "B", "solution": "Cu+4HNO₃(浓)→Cu(NO₃)₂+2NO₂↑+2H₂O，NO₂ 为红棕色气体",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "CM22", "w": 0.9 }, { "kp": "CM06", "w": 0.1 }],
+    "trap": [{ "opt": "A", "kp": "CM22", "lr": 0.4 }]
+  },
+  {
+    "id": "CM-18", "branch": "有机化学", "kind": "single", "level": 1,
+    "stem": "同分异构体是指",
+    "options": [
+      { "key": "A", "text": "分子式相同而结构不同的化合物" },
+      { "key": "B", "text": "分子式不同而结构相同的化合物" },
+      { "key": "C", "text": "性质完全相同的化合物" },
+      { "key": "D", "text": "组成元素不同的化合物" }
+    ],
+    "answer": "A", "solution": "同分异构体分子式相同、结构不同，因而性质可能不同",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "CM24", "w": 1 }]
+  },
+  {
+    "id": "CM-19", "branch": "有机化学", "kind": "single", "level": 2,
+    "stem": "甲烷与氯气在光照条件下发生的反应类型是",
+    "options": [
+      { "key": "A", "text": "取代反应" },
+      { "key": "B", "text": "加成反应" },
+      { "key": "C", "text": "消去反应" },
+      { "key": "D", "text": "酯化反应" }
+    ],
+    "answer": "A", "solution": "甲烷中的氢原子被氯原子逐步取代，属于取代反应",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM25", "w": 0.9 }, { "kp": "CM27", "w": 0.1 }]
+  },
+  {
+    "id": "CM-20", "branch": "有机化学", "kind": "single", "level": 2,
+    "stem": "乙醇在铜或银催化下加热氧化，生成的主要产物是",
+    "options": [
+      { "key": "A", "text": "乙醛" },
+      { "key": "B", "text": "乙酸" },
+      { "key": "C", "text": "乙烯" },
+      { "key": "D", "text": "乙醚" }
+    ],
+    "answer": "A", "solution": "2CH₃CH₂OH+O₂ 催化加热→2CH₃CHO+2H₂O，生成乙醛",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "CM26", "w": 1 }]
+  },
+  {
+    "id": "CM-21", "branch": "实验", "kind": "single", "level": 2,
+    "stem": "分离互不相溶的苯和水，应使用的方法是",
+    "options": [
+      { "key": "A", "text": "分液" },
+      { "key": "B", "text": "蒸馏" },
+      { "key": "C", "text": "过滤" },
+      { "key": "D", "text": "蒸发结晶" }
+    ],
+    "answer": "A", "solution": "苯和水互不相溶且分层，用分液漏斗分液即可分离",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM30", "w": 1 }]
+  },
+  {
+    "id": "CM-22", "branch": "实验", "kind": "single", "level": 3,
+    "stem": "用标准盐酸滴定未知浓度的氢氧化钠溶液，若滴定管用蒸馏水洗净后未用标准液润洗，则测得结果",
+    "options": [
+      { "key": "A", "text": "偏高" },
+      { "key": "B", "text": "偏低" },
+      { "key": "C", "text": "不受影响" },
+      { "key": "D", "text": "无法判断" }
+    ],
+    "answer": "A", "solution": "未润洗使标准液被稀释，消耗体积偏大，计算出的待测液浓度偏高",
+    "b": 0.5, "g": 0.25,
+    "cov": [{ "kp": "CM31", "w": 1 }]
+  },
+  {
+    "id": "CM-23", "branch": "物质结构", "kind": "single", "level": 2,
+    "stem": "同主族元素从上到下，金属性通常",
+    "options": [
+      { "key": "A", "text": "逐渐增强" },
+      { "key": "B", "text": "逐渐减弱" },
+      { "key": "C", "text": "先增强后减弱" },
+      { "key": "D", "text": "保持不变" }
+    ],
+    "answer": "A", "solution": "同主族从上到下原子半径增大，失电子能力增强，金属性逐渐增强",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM01", "w": 1 }]
+  },
+  {
+    "id": "CM-24", "branch": "能量与电化学", "kind": "single", "level": 2,
+    "stem": "盖斯定律说明",
+    "options": [
+      { "key": "A", "text": "反应热与反应途径无关，只与始态和终态有关" },
+      { "key": "B", "text": "反应热一定等于反应物的总能量" },
+      { "key": "C", "text": "放热反应不需要加热" },
+      { "key": "D", "text": "反应热只由催化剂决定" }
+    ],
+    "answer": "A", "solution": "盖斯定律：化学反应的反应热只与始态和终态有关，与反应途径无关",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "CM14", "w": 1 }]
+  },
+  {
+    "id": "CM-25", "branch": "能量与电化学", "kind": "single", "level": 2,
+    "stem": "原电池工作时，电子在外电路中的移动方向是",
+    "options": [
+      { "key": "A", "text": "由负极流向正极" },
+      { "key": "B", "text": "由正极流向负极" },
+      { "key": "C", "text": "由电解质溶液流向负极" },
+      { "key": "D", "text": "不移动" }
+    ],
+    "answer": "A", "solution": "负极失电子，电子经外电路由负极流向正极；溶液中靠离子定向移动导电",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM15", "w": 1 }]
+  },
+  {
+    "id": "CM-26", "branch": "无机元素", "kind": "single", "level": 2,
+    "stem": "氧化铝既能与酸反应，又能与碱反应，它属于",
+    "options": [
+      { "key": "A", "text": "两性氧化物" },
+      { "key": "B", "text": "酸性氧化物" },
+      { "key": "C", "text": "碱性氧化物" },
+      { "key": "D", "text": "不成盐氧化物" }
+    ],
+    "answer": "A", "solution": "Al₂O₃ 既能与强酸反应又能与强碱反应，是两性氧化物",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "CM19", "w": 1 }]
+  },
+  {
+    "id": "CM-27", "branch": "有机化学", "kind": "single", "level": 2,
+    "stem": "乙烯能使溴的四氯化碳溶液褪色，该反应类型是",
+    "options": [
+      { "key": "A", "text": "加成反应" },
+      { "key": "B", "text": "取代反应" },
+      { "key": "C", "text": "消去反应" },
+      { "key": "D", "text": "酯化反应" }
+    ],
+    "answer": "A", "solution": "乙烯中的碳碳双键断裂，溴原子分别加到两个碳原子上，属于加成反应",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "CM25", "w": 0.8 }, { "kp": "CM27", "w": 0.2 }]
+  },
+  {
+    "id": "CM-28", "branch": "有机化学", "kind": "single", "level": 3,
+    "stem": "乙酸与乙醇在浓硫酸催化加热条件下反应，生成的主要有机物是",
+    "options": [
+      { "key": "A", "text": "乙酸乙酯" },
+      { "key": "B", "text": "乙醛" },
+      { "key": "C", "text": "乙烯" },
+      { "key": "D", "text": "乙醚" }
+    ],
+    "answer": "A", "solution": "CH₃COOH+C₂H₅OH ⇌ CH₃COOC₂H₅+H₂O，发生酯化反应生成乙酸乙酯",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "CM26", "w": 0.8 }, { "kp": "CM27", "w": 0.2 }]
+  },
+  {
+    "id": "CM-29", "branch": "实验", "kind": "single", "level": 1,
+    "stem": "使用分液漏斗前，首先应进行的操作是",
+    "options": [
+      { "key": "A", "text": "检查是否漏水" },
+      { "key": "B", "text": "加入待分离液体" },
+      { "key": "C", "text": "加热漏斗" },
+      { "key": "D", "text": "润湿漏斗内壁" }
+    ],
+    "answer": "A", "solution": "分液漏斗使用前必须检漏，防止分液过程中液体泄漏",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "CM29", "w": 1 }]
+  },
+  {
+    "id": "CM-30", "branch": "实验", "kind": "single", "level": 2,
+    "stem": "配制一定物质的量浓度的溶液，必须使用的定量仪器是",
+    "options": [
+      { "key": "A", "text": "容量瓶" },
+      { "key": "B", "text": "烧杯" },
+      { "key": "C", "text": "量筒" },
+      { "key": "D", "text": "锥形瓶" }
+    ],
+    "answer": "A", "solution": "配制一定物质的量浓度溶液需要容量瓶定容，烧杯用于溶解，量筒用于粗略量取",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "CM29", "w": 0.4 }, { "kp": "CM31", "w": 0.6 }]
+  },
+  {
+    "id": "CM-31", "branch": "实验", "kind": "single", "level": 3,
+    "stem": "用标准液滴定待测液，判断滴定终点的正确方法是",
+    "options": [
+      { "key": "A", "text": "滴入最后半滴标准液，溶液变色且半分钟内不褪色" },
+      { "key": "B", "text": "溶液一变色立即停止并读数" },
+      { "key": "C", "text": "滴定管液面下降到 0 刻度" },
+      { "key": "D", "text": "待测液完全变无色" }
+    ],
+    "answer": "A", "solution": "滴定终点要求指示剂变色且半分钟内不恢复原色，说明反应恰好完成",
+    "b": 0.4, "g": 0.25,
+    "cov": [{ "kp": "CM31", "w": 1 }]
+  }
+]

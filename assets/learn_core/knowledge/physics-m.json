@@ -1,0 +1,67 @@
+{
+  "meta": {
+    "version": "0.1",
+    "subject": "物理",
+    "stage": "高中",
+    "curriculum": "人教版 / 新高考",
+    "updated": "2026-12-12",
+    "nodeCount": 36,
+    "edgeCount": 39,
+    "confusableCount": 6,
+    "notes": [
+      "高中物理按运动学、力学、热学、电学、光学与近代、实验方法六条线组织",
+      "grade 取 10/11/12，仅为教材顺序标签；依赖不允许年级倒挂"
+    ]
+  },
+  "nodes": [
+    {"id":"PM01","name":"质点参考系与位移","branch":"运动学","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"质点、参考系、位移与路程、速度与速率"},
+    {"id":"PM02","name":"匀变速直线运动规律","branch":"运动学","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"PM01","w":0.8}],"summary":"v=v₀+at、x=v₀t+at²/2、v²−v₀²=2ax"},
+    {"id":"PM03","name":"运动图像","branch":"运动学","grade":10,"level":2,"kind":"方法","prereqs":[{"id":"PM02","w":0.8}],"summary":"x-t 与 v-t 图象、斜率面积意义"},
+    {"id":"PM04","name":"自由落体与竖直上抛","branch":"运动学","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"PM02","w":0.9}],"summary":"重力加速度、对称性、最大高度"},
+    {"id":"PM05","name":"平抛运动","branch":"运动学","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"PM02","w":0.8},{"id":"PM09","w":0.4}],"summary":"水平匀速竖直自由落体、分解与合成"},
+    {"id":"PM06","name":"圆周运动","branch":"运动学","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"PM02","w":0.7}],"summary":"线速度角速度、向心加速度、向心力"},
+    {"id":"PM07","name":"万有引力与天体运动","branch":"运动学","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"PM06","w":0.8}],"summary":"万有引力定律、卫星运行、宇宙速度"},
+
+    {"id":"PM08","name":"重力弹力摩擦力","branch":"力学","grade":10,"level":1,"kind":"概念","prereqs":[],"summary":"三种常见力、方向判断、胡克定律"},
+    {"id":"PM09","name":"力的合成与分解","branch":"力学","grade":10,"level":2,"kind":"技能","prereqs":[{"id":"PM08","w":0.9}],"summary":"平行四边形定则、正交分解、合力范围"},
+    {"id":"PM10","name":"牛顿运动定律","branch":"力学","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"PM02","w":0.7},{"id":"PM09","w":0.8}],"summary":"三定律、F=ma、受力分析"},
+    {"id":"PM11","name":"超重失重与连接体","branch":"力学","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"PM10","w":0.9}],"summary":"加速度方向、整体隔离、临界问题"},
+    {"id":"PM12","name":"功与功率","branch":"力学","grade":10,"level":2,"kind":"概念","prereqs":[{"id":"PM09","w":0.5}],"summary":"恒力做功、正负功、P=Fv"},
+    {"id":"PM13","name":"动能定理","branch":"力学","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"PM12","w":0.8}],"summary":"合外力做功与动能变化、多过程应用"},
+    {"id":"PM14","name":"机械能守恒","branch":"力学","grade":10,"level":3,"kind":"方法","prereqs":[{"id":"PM13","w":0.9},{"id":"PM08","w":0.4}],"summary":"守恒条件、重力势能弹性势能、功能关系"},
+    {"id":"PM15","name":"动量定理","branch":"力学","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"PM10","w":0.7}],"summary":"冲量、动量变化、平均作用力"},
+    {"id":"PM16","name":"动量守恒","branch":"力学","grade":11,"level":3,"kind":"方法","prereqs":[{"id":"PM15","w":0.9}],"summary":"守恒条件、碰撞、反冲"},
+    {"id":"PM17","name":"机械振动与波","branch":"力学","grade":11,"level":3,"kind":"概念","prereqs":[{"id":"PM06","w":0.6},{"id":"PM13","w":0.5}],"summary":"简谐运动、单摆、波长波速频率"},
+
+    {"id":"PM18","name":"分子动理论","branch":"热学","grade":11,"level":1,"kind":"概念","prereqs":[],"summary":"分子热运动、分子力、内能"},
+    {"id":"PM19","name":"气体实验定律","branch":"热学","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"PM18","w":0.8}],"summary":"等温等容等压、理想气体状态方程"},
+    {"id":"PM20","name":"热力学定律","branch":"热学","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"PM19","w":0.6},{"id":"PM13","w":0.4}],"summary":"热力学第一定律、能量守恒、熵增"},
+
+    {"id":"PM21","name":"电场强度与电势","branch":"电学","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"PM09","w":0.5}],"summary":"库仑定律、电场线、电势差与等势面"},
+    {"id":"PM22","name":"电容器","branch":"电学","grade":11,"level":3,"kind":"概念","prereqs":[{"id":"PM21","w":0.9}],"summary":"电容定义、平行板电容器、动态分析"},
+    {"id":"PM23","name":"带电粒子在电场中运动","branch":"电学","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"PM22","w":0.7},{"id":"PM05","w":0.4}],"summary":"加速、偏转、类平抛"},
+    {"id":"PM24","name":"欧姆定律与电路","branch":"电学","grade":11,"level":1,"kind":"技能","prereqs":[],"summary":"部分电路欧姆定律、串并联、电表改装"},
+    {"id":"PM25","name":"电功与电功率","branch":"电学","grade":11,"level":2,"kind":"技能","prereqs":[{"id":"PM24","w":0.9}],"summary":"电功电热、纯电阻与非纯电阻、电源效率"},
+    {"id":"PM26","name":"磁场与安培力","branch":"电学","grade":11,"level":2,"kind":"概念","prereqs":[{"id":"PM21","w":0.5}],"summary":"磁感应强度、磁感线、左手定则"},
+    {"id":"PM27","name":"洛伦兹力与带电粒子在磁场中运动","branch":"电学","grade":12,"level":3,"kind":"方法","prereqs":[{"id":"PM26","w":0.9},{"id":"PM06","w":0.5}],"summary":"左手定则、圆周运动半径周期、临界"},
+    {"id":"PM28","name":"电磁感应","branch":"电学","grade":12,"level":2,"kind":"概念","prereqs":[{"id":"PM26","w":0.8},{"id":"PM25","w":0.4}],"summary":"法拉第定律、楞次定律、感应电动势"},
+    {"id":"PM29","name":"交变电流","branch":"电学","grade":12,"level":2,"kind":"概念","prereqs":[{"id":"PM28","w":0.9}],"summary":"正弦交流电、有效值、变压器"},
+
+    {"id":"PM30","name":"光的折射与全反射","branch":"光学与近代","grade":12,"level":2,"kind":"概念","prereqs":[],"summary":"折射定律、折射率、临界角"},
+    {"id":"PM31","name":"光的干涉衍射","branch":"光学与近代","grade":12,"level":2,"kind":"概念","prereqs":[{"id":"PM30","w":0.7}],"summary":"双缝干涉、薄膜干涉、衍射现象"},
+    {"id":"PM32","name":"光电效应","branch":"光学与近代","grade":12,"level":3,"kind":"概念","prereqs":[{"id":"PM31","w":0.5}],"summary":"截止频率、逸出功、光电子最大初动能"},
+    {"id":"PM33","name":"原子结构与能级","branch":"光学与近代","grade":12,"level":2,"kind":"概念","prereqs":[{"id":"PM32","w":0.6}],"summary":"能级跃迁、光谱、玻尔模型"},
+    {"id":"PM34","name":"核反应与核能","branch":"光学与近代","grade":12,"level":2,"kind":"概念","prereqs":[{"id":"PM33","w":0.7}],"summary":"衰变、核反应方程、质能方程"},
+
+    {"id":"PM35","name":"实验误差与数据处理","branch":"实验方法","grade":10,"level":2,"kind":"方法","prereqs":[],"summary":"系统误差随机误差、有效数字、图像处理"},
+    {"id":"PM36","name":"图像与物理建模","branch":"实验方法","grade":11,"level":2,"kind":"方法","prereqs":[{"id":"PM03","w":0.5},{"id":"PM35","w":0.5}],"summary":"从图像提取规律、建立物理模型"}
+  ],
+  "confusable": [
+    {"a":"PM13","b":"PM14","w":0.6,"why":"动能定理与机械能守恒适用条件不同"},
+    {"a":"PM15","b":"PM16","w":0.6,"why":"动量定理与动量守恒研究对象不同"},
+    {"a":"PM21","b":"PM26","w":0.5,"why":"电场与磁场的力和方向判断混淆"},
+    {"a":"PM24","b":"PM25","w":0.5,"why":"欧姆定律与电功率公式适用条件不同"},
+    {"a":"PM27","b":"PM28","w":0.6,"why":"洛伦兹力与电磁感应综合题容易混"},
+    {"a":"PM30","b":"PM31","w":0.5,"why":"折射与干涉衍射现象混记"}
+  ]
+}

@@ -481,6 +481,75 @@ class _MemoryPaneState extends State<MemoryPane> {
           ),
         ),
         const SizedBox(height: 20),
+        // 学情总结（算法模型：知识点级掌握度 + 补漏 + 建议）
+        SectionTitle(
+          '学情总结（算法）',
+          sub: app.learnCore.hasData ? '根据你的批改与错题自动估计的掌握度' : '完成一次批改后自动生成',
+          padding: const EdgeInsets.fromLTRB(2, 2, 2, 8),
+          fontSize: 16,
+        ),
+        CardBox(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!app.learnCore.hasData)
+                Text(
+                  '完成一次批改或存入错题后，这里会显示模型估计的掌握度、薄弱点与下一步建议。',
+                  style: ts(12.5, color: C.text3, h: 1.6),
+                )
+              else ...[
+                Text(app.learnSummaryText, style: ts(13, color: C.text, h: 1.65)),
+                if (app.learnWeakKps.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final w in app.learnWeakKps.take(6))
+                        ChipTag(
+                          '${w['subjectName']}·${w['name']} ${((w['mastery'] as num) * 100).round()}%',
+                          green: false,
+                        ),
+                    ],
+                  ),
+                ],
+                if (app.dueMistakeCount > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '错题本今天有 ${app.dueMistakeCount} 题到期，建议先复习。',
+                    style: ts(12, color: C.text3),
+                  ),
+                ],
+                if (app.learnWeakKps.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  GestureDetector(
+                    key: const ValueKey('learn-core-refresh-daily'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      app.closeSheet();
+                      app.switchTab('home');
+                      app.nextDaily();
+                    },
+                    child: Container(
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: accent.hex,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        '按薄弱点换一批题',
+                        style: ts(12.5, w: FontWeight.w600, color: accent.ink),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
         // 第二段：薄弱点信息（AI 通过工具自行补充）
         const SectionTitle(
           '薄弱点信息',
@@ -661,7 +730,7 @@ class _MistakeBookState extends State<_MistakeBook> {
               child: Text(
                 all.isEmpty
                     ? '存入批改报告里的错题'
-                    : '共 ${all.length} 题 · 回顾 · 重做 · 举一反三',
+                    : '共 ${all.length} 题${app.dueMistakeCount > 0 ? ' · 今日待复习 ${app.dueMistakeCount}' : ''} · 回顾 · 重做 · 举一反三',
                 style: ts(11.5, color: C.text3),
               ),
             ),
@@ -876,6 +945,26 @@ class _MistakeBookState extends State<_MistakeBook> {
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              _scheduleChip(e),
+              const Spacer(),
+              _reviewBtn(
+                key: ValueKey('mistake-remember-${e.id}'),
+                label: '记住了',
+                filled: true,
+                onTap: () => app.markMistakeReview(e, correct: true),
+              ),
+              const SizedBox(width: 6),
+              _reviewBtn(
+                key: ValueKey('mistake-again-${e.id}'),
+                label: '还不会',
+                filled: false,
+                onTap: () => app.markMistakeReview(e, correct: false),
+              ),
+            ],
+          ),
           if (open)
             Container(
               width: double.infinity,
@@ -976,6 +1065,77 @@ class _MistakeBookState extends State<_MistakeBook> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// 错题复习状态：待复习 / N 分钟后复习 / 隔 N 天 / 已稳定
+  Widget _scheduleChip(MistakeEntry e) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    String label;
+    Color color;
+    // 到期优先于「已稳定」：否则标题里的待复习数与卡片状态对不上
+    if (e.isDue) {
+      label = '待复习';
+      color = C.red;
+    } else if (e.isSteady) {
+      label = '已稳定';
+      color = widget.app.accent.hex;
+    } else if (e.interval == 0) {
+      // 刚点过「还不会」：10 分钟后再来，避免误显示成「隔 1 天」
+      final mins = ((e.dueAt - now) / 60000).ceil();
+      label = mins <= 1 ? '马上复习' : '$mins 分钟后复习';
+      color = C.amber;
+    } else {
+      final days = ((e.dueAt - now) / 86400000).ceil();
+      label = '隔 ${days < 1 ? 1 : days} 天';
+      color = C.text3;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: C.dark ? 0.16 : 0.08),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Text(label, style: ts(10.5, w: FontWeight.w700, color: color)),
+    );
+  }
+
+  /// 间隔复习自评按钮（会了 / 还不会）
+  Widget _reviewBtn({
+    Key? key,
+    required String label,
+    required bool filled,
+    required VoidCallback onTap,
+  }) {
+    final accent = widget.app.accent;
+    return GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        height: 28,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: filled
+              ? accent.hex
+              : accent.hex.withValues(alpha: C.dark ? 0.16 : 0.10),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: filled ? accent.hex : accent.hex.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: ts(
+              11.5,
+              w: FontWeight.w600,
+              color: filled ? accent.ink : accent.hex,
+            ),
+          ),
+        ),
       ),
     );
   }

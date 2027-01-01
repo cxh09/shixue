@@ -17,12 +17,18 @@
 | 备份传输 | 文件导出 / 导入、局域网二维码 HTTPS 传输（每次现场生成自签证书 + 指纹校验）、安卓蓝牙传输 |
 | 开发者选项 | 关于软件页短按版本号 7 次解锁：请求日志、消息调试、设备检测、性能浮窗、演示模式、电脑模式等 |
 
+## 学习分析核心（learn_core）
+
+在「批改 → 记忆 → 推荐 → 练习」之上加了一层知识点级能力模型：知识图先验 + MAP 能力估计（掌握度 + 区间 + 五态）+ 补漏排序 + 规则学情总结 + 错题 SM-2 间隔复习。单题批改与错题本写入知识点观测；每日一题优先用模型算出的薄弱点；记忆页展示「学情总结（算法）」并可「按薄弱点换一批题」；错题本支持「记住了 / 还不会」自评。观测日志随本机快照与备份（文件 / 二维码 / 蓝牙）保存与合并，并在启动/导入后用历史与错题本幂等回填。
+
+算法与适配细节见 [`LEARN_CORE.md`](LEARN_CORE.md)；纯 Dart 自测：`dart tool/learn_core_selftest.dart`。
+
 ## 技术栈
 
 - Flutter / Dart（SDK `>=3.8.0 <4.0.0`），Material + 自建设计组件（`lib/widgets.dart`），TDesign 主题仅作 Token 映射与 Toast 展示
-- 状态：`AppState extends ChangeNotifier`，通过 `AppScope`（`InheritedNotifier`）下发
+- 状态：`AppState extends ChangeNotifier`，通过 `AppScope`（`InheritedNotifier`）下发；方法按职责拆到 `lib/state/*.dart` 扩展分片
 - 网络：`http` 直连 OpenAI 兼容接口（`{base}/chat/completions`、`{base}/files`），支持流式 SSE 与工具调用
-- 存储：本地单文件 JSON 快照（Android 应用私有目录原子写入；Web 端 localStorage），图片与备份分离编码
+- 存储：本地单文件 JSON 快照（Android 应用私有目录原子写入；Web 端 localStorage），图片与备份分离编码；快照与备份包含 learn_core 观测日志
 - 原生能力：`MethodChannel('shixue/native')`（选图、相机权限、文件导入导出、分享、设备信息、HTML 转图、保活通知、蓝牙、二维码识别等），实现见 `android/app/src/main/kotlin/com/cxh09/shixue/MainActivity.kt` 与 `BackupBluetooth.kt`
 
 ## 目录结构
@@ -30,7 +36,10 @@
 ```
 lib/
   main.dart            应用入口、主题与 AppScope
-  state.dart           AppState：业务状态、持久化、AI 调用编排（最大文件）
+  state.dart           AppState 类本体、字段、生命周期与快照
+  state/               AppState 扩展分片（storage / correct / ui_settings / memory_actions / navigation / ask / ask_tools / attachments / learn_core）
+  learn_core/          学习分析核心（纯 Dart）：知识图、能力估计、总结、SM-2、选题
+  learn_core_adapter.dart / learn_core_service.dart   批改/错题/资产适配与 Flutter 壳
   models.dart          数据模型、Settings、版本号 kAppVersion
   llm.dart             OpenAI 兼容客户端、工具调用与提示词
   engine.dart          本地题库、推荐与离线示例
@@ -49,7 +58,7 @@ lib/
   dev.dart             关于软件、开发者选项与请求日志
 android/               Android 工程（签名配置在 android/key.properties，不入库）
 windows/ web/          桌面与 Web 工程（原生能力目前仅 Android 完整实现）
-test/                  单元 / Widget 测试（flutter test，489 项）
+test/                  单元 / Widget 测试（flutter test，493 项）
 tool/                  辅助脚本（版本号递增 bump_version.dart、输入法词库转换）
 UI_DESIGN.md           界面设计规范与组件库说明
 ```
@@ -80,8 +89,8 @@ dart run tool/bump_version.dart
 
 ## 测试
 
-- `flutter test` 全量（489 项，覆盖模型、状态、网络层、手机联动协议、备份传输、界面组件与主要页面）
-- 关键分组：`state_test` / `llm_test` / `llm_tools_v2_test` / `phone_sync_test` / `phone_sync_state_test` / `storage_backup_test` / `limits_test` / `card_tool_test` / `version_sync_test` 等
+- `flutter test` 全量（493 项，覆盖模型、状态、网络层、手机联动协议、备份传输、界面组件与主要页面）
+- 关键分组：`state_test` / `llm_test` / `llm_tools_v2_test` / `phone_sync_test` / `phone_sync_state_test` / `storage_backup_test` / `limits_test` / `card_tool_test` / `version_sync_test` / `learn_core_test` / `learn_core_integration_test` 等
 
 ## 隐私与安全说明
 
@@ -94,3 +103,4 @@ dart run tool/bump_version.dart
 ## 相关资料
 
 - 界面规范：[`UI_DESIGN.md`](UI_DESIGN.md)
+- 学习分析核心：[`LEARN_CORE.md`](LEARN_CORE.md)

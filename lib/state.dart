@@ -11,6 +11,8 @@ import 'package:flutter/widgets.dart';
 
 import 'engine.dart';
 import 'ime/ime_controller.dart';
+import 'learn_core_adapter.dart';
+import 'learn_core_service.dart';
 import 'llm.dart';
 import 'models.dart';
 import 'native.dart';
@@ -24,10 +26,12 @@ import 'theme.dart';
 
 // AppState 的方法按职责拆到以下 extension 文件；import 供本文件使用，export 让调用方自动获得扩展方法。
 import 'state/memory_actions.dart';
+import 'state/learn_core.dart';
 import 'state/attachments.dart';
 import 'state/ask.dart';
 import 'state/ui_settings.dart';
 export 'state/memory_actions.dart';
+export 'state/learn_core.dart';
 export 'state/navigation.dart';
 export 'state/attachments.dart';
 export 'state/correct.dart';
@@ -388,6 +392,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// 错题本：AI show_report 批改报告中用户点「存入错题本」保存的条目
   List<MistakeEntry> mistakes = [];
 
+  /// 学习分析核心：从批改/错题提取观测，做知识点级掌握度与总结（可选，资产加载失败时静默降级）
+  final LearnCoreService learnCore = LearnCoreService();
+
   /// 收藏的 HTML 交互演示：运行页点星标收藏，在「应用 → 演示收藏」中再次运行
   List<HtmlFavorite> htmlFavs = [];
 
@@ -611,9 +618,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   List<DailyQuestion> get dailyList {
+    final modelWeak = learnCore.dailyWeak();
     if (daily.ai != null && daily.ai!.isNotEmpty) {
       return daily.ai!.take(3).map((q) {
-        final weak = memory.weak.contains(q.kp);
+        final weak = memory.weak.contains(q.kp) || weakNameHits(q.kp, modelWeak);
         return DailyQuestion(
           id: q.id,
           kp: q.kp,
@@ -636,7 +644,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       recentStems: excluded,
     );
     return picked.map((q) {
-      final weak = memory.weak.contains(q.kp);
+      final weak = memory.weak.contains(q.kp) || weakNameHits(q.kp, modelWeak);
       final reason = weak
           ? '对应你的薄弱点「${q.kp}」，建议优先巩固'
           : '${q.subject} · ${q.kp}，轮换覆盖，避免只练熟悉题型';
@@ -897,6 +905,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     Llm.memoryContextProvider = memoryPromptSummary;
     Speech.onEvent = stOnSpeech;
     await stLoad();
+    // 载入学习分析核心（资产缺失时静默跳过，不影响其它功能）
+    try {
+      await learnCore.init();
+    } catch (_) {}
     stStorageReady = true;
     stApplyRuntimeModes();
     ime
@@ -905,6 +917,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     stRepairStreak();
     await stRefreshDevice();
+    // 用批改历史与错题本补全观测（按 itemId 幂等，重复启动不会重复记）
+    await stBackfillLearnCore();
     stChanged();
     if (stLoadError.isNotEmpty) {
       final msg = stLoadError;
@@ -963,6 +977,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final mem = data['memory'];
     if (mem is Map) {
       memory = Memory.fromJson(Map<String, dynamic>.from(mem));
+    }
+    final lc = data['learnCore'];
+    if (lc is Map) {
+      try {
+        learnCore.restore(Map<String, dynamic>.from(lc));
+      } catch (_) {}
     }
     final hist = data['history'];
     if (hist is List) {
@@ -1068,6 +1088,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       'v': 1,
       'settings': settings.toJson(includeKey: false),
       'memory': memory.toJson(),
+      if (learnCore.hasLog) 'learnCore': learnCore.toJson(),
       'history': history.map((e) => e.toJson()).toList(),
       if (mistakes.isNotEmpty)
         'mistakes': mistakes.map((e) => e.toJson()).toList(),
