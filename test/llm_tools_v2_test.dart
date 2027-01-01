@@ -298,6 +298,8 @@ void main() {
     await tester.pump();
     expect(app.mistakes.length, 1);
     expect(find.text('已存入错题本'), findsOneWidget);
+    // 等 toast 定时器结束，避免测试结束时报 Pending timers
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('上传卡 UI：可输入文字并提交', (tester) async {

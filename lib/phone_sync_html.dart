@@ -2,8 +2,8 @@ import 'dart:convert';
 
 /// 手机扫码同步：纯 Dart 协议与移动端 H5 页面生成（不依赖 dart:io，便于单测与 Web 编译）。
 ///
-/// 电脑端弹二维码 -> 手机同 WiFi 扫码打开本页 -> 拍照 / 选图 / 选文件 / 发文字 / 查看电脑对话。
-/// 所有请求路径都带一次性随机 token，弹层关闭即停服务器。
+/// 电脑端（电脑模式）常驻局域网服务 -> 手机同 WiFi 扫码打开本页 -> 直接发送文字 / 图片 / 文档，
+/// 发送即同步到电脑端，无需二次确认。服务常驻期间关闭二维码窗口不会断开连接。
 
 /// 上传项类型（与 H5 端 JSON 的 kind 字段一一对应）
 class PhoneSyncItem {
@@ -60,7 +60,7 @@ class PhoneSyncItem {
 }
 
 /// 解析手机端 POST /upload 的 JSON 请求体；格式非法时抛 [FormatException]。
-/// 请求体上限由服务器读取时限制（45MB 原始字节，base64 后约 60MB）。
+/// 请求体上限由服务器读取时限制（60MB 原始字节，base64 后约 80MB）。
 PhoneSyncItem parsePhoneSyncPayload(String body) {
   if (body.isEmpty) throw const FormatException('empty body');
   final decoded = jsonDecode(body);
@@ -118,12 +118,12 @@ PhoneSyncItem parsePhoneSyncPayload(String body) {
 String phoneSyncUrl(String ip, int port, String token) =>
     'http://$ip:$port/#$token';
 
-/// 把电脑端对话摘要编码为 JSON（供手机页展示，纯文本，不含大图 base64）。
+/// 把电脑端对话摘要编码为 JSON（保留兼容接口，手机页已改为纯传输页不再使用）。
 String encodePhoneSyncConversation(List<Map<String, String>> messages) =>
     jsonEncode({'messages': messages});
 
-/// 生成手机端「手机联动」页面 HTML（外观与移动端答疑页一致：
-/// 顶部会话切换 / 新对话、中间对话区、底部输入框；上传能力收敛到输入框「+」菜单）。
+/// 生成手机端「手机联动」页面 HTML：极简直接传输页。
+/// 手机端输入文字 / 选择图片 / 选择文档后立即上传到电脑端，无需选择是否同步。
 /// 页面为无状态静态壳，token 从 URL 片段读取，并以 `x-sync-token` 请求头调用 `/api/*`。
 String buildPhoneSyncHtml(
   String token,
@@ -141,7 +141,7 @@ String buildPhoneSyncHtml(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#111216">
-<title>TITLE · 拾学 AI · 手机联动</title>
+<title>__TITLE__ · 拾学 AI · 手机联动</title>
 <style>
 :root{--bg:#111216;--card:#1d1e23;--card2:#23242b;--line:#ffffff1c;--txt:#f4f4f6;--sub:#a0a0ab;--faint:#6f707c;--accent:#5b8cff;--ok:#5cd693;--err:#ff8b8b;--warn:#f0b24a}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -149,21 +149,22 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
 .hidden{display:none!important}
 .app{height:100dvh;max-width:600px;margin:0 auto;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
-/* 顶部栏：会话切换 / 答疑 / 新对话 */
-.topbar{height:56px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid var(--line)}
-.circle{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:#23242b;color:var(--txt);display:flex;align-items:center;justify-content:center;cursor:pointer;font-family:inherit}
-.circle:active{background:#32343d}
-.circle svg{width:19px;height:19px}
-.title-wrap{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;letter-spacing:.3px}
+.topbar{height:56px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--line)}
+.title-wrap{display:flex;align-items:center;gap:8px;min-width:0;font-size:16px;font-weight:700;letter-spacing:.3px}
+.title-wrap .title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.link{flex:none;display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12px;color:var(--sub)}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px #5cd69326}
 .dot.off{background:var(--err);box-shadow:none}
-/* 对话区 */
-.conv{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding:16px 14px 20px;-webkit-overflow-scrolling:touch}
-.empty{color:var(--faint);font-size:13px;text-align:center;margin:auto}
-.msg{max-width:86%;padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
-.msg.user{align-self:flex-end;background:#345aa8;color:#fff;border-bottom-right-radius:5px}
-.msg.ai{align-self:flex-start;background:#23242b;color:#e9e9ee;border-bottom-left-radius:5px}
-/* 底部输入区 */
+.sent{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:14px 14px 18px;-webkit-overflow-scrolling:touch}
+.empty{color:var(--faint);font-size:13px;line-height:1.7;text-align:center;margin:auto;padding:0 18px}
+.sent-title{font-size:12px;color:var(--sub);padding:0 2px 2px}
+.item{display:flex;align-items:center;gap:9px;padding:10px 11px;border-radius:12px;background:var(--card);border:1px solid var(--line)}
+.badge{flex:none;font-size:11px;font-weight:600;padding:3px 7px;border-radius:6px;background:#5b8cff22;color:#a9c4ff}
+.badge.image{background:#5cd69322;color:#8be0ae}
+.badge.file{background:#f0b24a22;color:#f0c777}
+.item-text{flex:1;min-width:0;font-size:13.5px;line-height:1.45;word-break:break-word;white-space:pre-wrap;max-height:4.4em;overflow:hidden}
+.item-del{flex:none;border:1px solid var(--line);background:transparent;color:var(--sub);border-radius:8px;padding:5px 9px;font:12px/1.2 inherit;cursor:pointer}
+.item-del:active{background:#ffffff10}
 .composer-wrap{flex:none;position:relative;padding:8px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg)}
 .composer{display:flex;align-items:flex-end;gap:8px;background:#1d1e23;border:1px solid var(--line);border-radius:24px;padding:6px 7px 6px 6px}
 .composer textarea{flex:1;min-width:0;max-height:120px;min-height:36px;resize:none;border:0;background:transparent;color:var(--txt);font:15px/1.45 inherit;padding:8px 4px;outline:none;overflow-y:auto}
@@ -173,35 +174,23 @@ body{background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,BlinkMacS
 .plus:active{background:#393b45}
 .send{background:var(--accent);color:#fff;font-size:19px;font-weight:700}
 .send:disabled{opacity:.4;pointer-events:none}
-.add-menu{position:absolute;left:12px;bottom:calc(72px + env(safe-area-inset-bottom));display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 8px 26px #0008}
+.add-menu{position:absolute;left:12px;bottom:calc(72px + env(safe-area-inset-bottom));display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px;box-shadow:0 8px 26px #0008;z-index:5}
 .add-menu button{border:1px solid var(--line);background:#2a2c34;color:var(--txt);border-radius:10px;padding:9px 12px;font:13px/1.2 inherit;cursor:pointer}
 .add-menu button:active{background:#393b45}
-#status{position:absolute;left:50%;bottom:calc(72px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:86%;background:#2a2c34;border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:7px 14px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px #0006;opacity:0;pointer-events:none;transition:opacity .2s}
+#status{position:absolute;left:50%;bottom:calc(72px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:86%;background:#2a2c34;border:1px solid var(--line);color:var(--txt);border-radius:999px;padding:7px 14px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px #0006;opacity:0;pointer-events:none;transition:opacity .2s;z-index:6}
 #status.show{opacity:1}
 #status.err{color:var(--err)}
 #status.warn{color:var(--warn)}
 #status.ok{color:#8be0ae}
-/* 对话切换抽屉 */
-.mask{position:fixed;inset:0;background:#0009;z-index:30}
-.drawer{position:fixed;top:0;bottom:0;left:0;width:min(82vw,320px);background:var(--card);border-right:1px solid var(--line);z-index:31;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));transform:translateX(-100%);transition:transform .22s ease}
-.drawer.open{transform:translateX(0)}
-.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:6px 6px 14px;font-size:16px;font-weight:700}
-.drawer-head button{border:0;background:transparent;color:var(--sub);font-size:20px;cursor:pointer}
-.session-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
-.session{padding:11px 12px;border-radius:11px;background:transparent;color:var(--txt);text-align:left;border:1px solid transparent;font:14px/1.4 inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.session:active{background:#ffffff10}
-.session.active{background:#5b8cff24;border-color:#5b8cff55;color:#cfe0ff;font-weight:600}
-.drawer-new{margin-top:10px;border:1px solid var(--line);background:#2a2c34;color:var(--txt);border-radius:12px;padding:12px;font:14px/1.2 inherit;font-weight:600;cursor:pointer}
 </style>
 </head>
 <body>
 <div class="app">
   <header class="topbar">
-    <button class="circle" id="btnMenu" aria-label="对话切换"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-    <div class="title-wrap"><span>答疑</span><span class="dot" id="linkDot" title="连接状态"></span></div>
-    <button class="circle" id="btnNew" aria-label="新对话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    <div class="title-wrap"><span class="title">__TITLE__</span></div>
+    <div class="link"><span class="dot off" id="linkDot"></span><span id="linkText">连接中…</span></div>
   </header>
-  <main class="conv" id="conv"><div class="empty">加载中…</div></main>
+  <main class="sent" id="sentList"></main>
   <div class="composer-wrap" id="composer">
     <div class="add-menu hidden" id="addMenu">
       <button type="button" id="btnCamera">拍照</button>
@@ -210,8 +199,8 @@ body{background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,BlinkMacS
     </div>
     <div id="status" role="status"></div>
     <div class="composer">
-      <button type="button" class="plus" id="btnAdd" aria-label="添加图片或文件">+</button>
-      <textarea id="textInput" rows="1" placeholder="发消息…"></textarea>
+      <button type="button" class="plus" id="btnAdd" aria-label="添加图片或文档">+</button>
+      <textarea id="textInput" rows="1" placeholder="输入文字，直接同步到电脑…"></textarea>
       <button type="button" class="send" id="btnText" aria-label="发送">↑</button>
     </div>
   </div>
@@ -219,12 +208,6 @@ body{background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,BlinkMacS
 <input type="file" id="inCamera" accept="image/*" capture="environment" class="hidden">
 <input type="file" id="inGallery" accept="image/*" multiple class="hidden">
 <input type="file" id="inFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.csv,.xls,.xlsx,.epub,.zip" class="hidden">
-<div class="mask hidden" id="drawerMask"></div>
-<aside class="drawer" id="drawer" aria-label="对话切换">
-  <div class="drawer-head"><span>对话</span><button type="button" id="btnCloseDrawer" aria-label="关闭">×</button></div>
-  <div class="session-list" id="sessionList"><div class="empty">加载中…</div></div>
-  <button type="button" class="drawer-new" id="btnDrawerNew">+ 新对话</button>
-</aside>
 <script>
 const BASE = '__BASE__';
 const TOKEN = (location.hash || '').replace(/^#/, '');
@@ -234,11 +217,9 @@ const ALLOW_IMAGES = __ALLOW_IMAGES__;
 const ALLOW_FILES = __ALLOW_FILES__;
 const ALLOW_TEXT = __ALLOW_TEXT__;
 const $ = id => document.getElementById(id);
-let offline = false;
-let convSig = '';
-let sessionSig = '';
-let sending = false;
 let toastTimer = null;
+let sendingText = false;
+let items = [];
 
 function toast(msg, cls){
   const el = $('status');
@@ -248,32 +229,43 @@ function toast(msg, cls){
   toastTimer = setTimeout(() => { el.className = ''; }, 2600);
 }
 function setLink(ok){
-  offline = !ok;
   $('linkDot').className = ok ? 'dot' : 'dot off';
+  $('linkText').textContent = ok ? '已连接电脑' : '未连接，正在重试';
 }
-
-async function api(path, payload){
+function errMsg(e){
+  const s = (e && e.message) ? e.message : String(e || '');
+  if(!s || s === 'Failed to fetch' || s.indexOf('NetworkError') >= 0){
+    return '网络异常，请确认手机与电脑在同一 WiFi';
+  }
+  return s;
+}
+async function api(path, payload, timeoutMs){
   const opt = payload ? {
-    method: 'POST', headers: Object.assign({'Content-Type': 'application/json'}, AUTH), body: JSON.stringify(payload)
+    method: 'POST',
+    headers: Object.assign({'Content-Type': 'application/json'}, AUTH),
+    body: JSON.stringify(payload)
   } : { cache: 'no-store', headers: AUTH };
-  const r = await fetch(BASE + path, opt);
-  const j = await r.json().catch(() => ({}));
-  if(!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
-  return j;
-}
-function postUpload(payload, timeoutMs){
-  const ctrl = new AbortController();
-  const tm = setTimeout(() => ctrl.abort(), timeoutMs || 60000);
-  return fetch(BASE + '/upload', {
-    method:'POST', headers:Object.assign({'Content-Type':'application/json'}, AUTH), body:JSON.stringify(payload), signal: ctrl.signal
-  }).then(async r => {
+  let timer = null;
+  let ctrl = null;
+  if(typeof AbortController !== 'undefined'){
+    ctrl = new AbortController();
+    opt.signal = ctrl.signal;
+    timer = setTimeout(() => ctrl.abort(), timeoutMs || 60000);
+  }
+  try {
+    const r = await fetch(BASE + path, opt);
     const j = await r.json().catch(() => ({}));
-    if(!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    if(!r.ok || j.ok === false) throw new Error(j.error || ('HTTP ' + r.status));
     return j;
-  }).finally(() => clearTimeout(tm));
+  } catch(e){
+    if(e && e.name === 'AbortError') throw new Error('请求超时，请重试');
+    throw e;
+  } finally {
+    if(timer) clearTimeout(timer);
+  }
 }
 
-/* ---------- 选图压缩：最长边 1280，JPEG 0.82，与 App 端一致 ---------- */
+/* ---------- 选图压缩：最长边 1280，JPEG 0.82 ---------- */
 function compressImage(file){
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -309,191 +301,193 @@ function fileToDataURL(file){
   });
 }
 
-/* ---------- 发送文字 / 文件（选中即同步） ---------- */
+/* ---------- 已同步列表 ---------- */
+function renderSent(){
+  const box = $('sentList');
+  box.textContent = '';
+  if(!items.length){
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = '还没有发送内容。在下方输入文字，或点 + 选择图片、文档，发送后直接同步到电脑。';
+    box.appendChild(empty);
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'sent-title';
+  head.textContent = '已同步到电脑（' + items.length + '）';
+  box.appendChild(head);
+  for(let i = items.length - 1; i >= 0; i--){
+    const it = items[i];
+    const row = document.createElement('div');
+    row.className = 'item';
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (it.kind || 'file');
+    badge.textContent = it.kind === 'image' ? '图片' : (it.kind === 'file' ? '文档' : '文字');
+    const text = document.createElement('span');
+    text.className = 'item-text';
+    text.textContent = it.preview || it.name || '';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'item-del';
+    del.textContent = '撤回';
+    del.onclick = () => removeItem(it);
+    row.appendChild(badge);
+    row.appendChild(text);
+    row.appendChild(del);
+    box.appendChild(row);
+  }
+}
+async function refreshHello(){
+  try {
+    const j = await api('/hello', null, 10000);
+    setLink(true);
+    items = Array.isArray(j.items) ? j.items : [];
+    renderSent();
+    return true;
+  } catch(e){
+    setLink(false);
+    return false;
+  }
+}
+async function removeItem(it){
+  try {
+    const r = await api('/upload', {kind: 'delete', id: it.id, key: it.key}, 15000);
+    // 电脑端已找不到该项（被删/已消费）：如实提示，不说「已撤回」
+    if(r && r.removed === false){
+      toast('电脑端未找到该项目，可能已被移除', 'warn');
+    } else {
+      toast('已撤回', 'ok');
+    }
+    await refreshHello();
+  } catch(e){
+    toast('撤回失败：' + errMsg(e), 'err');
+  }
+}
+
+/* ---------- 发送即同步：文字 / 图片 / 文档 ---------- */
 async function sendText(){
-  if(!ALLOW_TEXT) return;
-  const text = $('textInput').value.trim();
-  if(!text || sending) return;
-  sending = true;
+  if(sendingText) return;
+  const el = $('textInput');
+  const text = el.value.trim();
+  if(!text) return;
+  if(!ALLOW_TEXT){ toast('当前模式不支持文字', 'warn'); return; }
+  sendingText = true;
   $('btnText').disabled = true;
   try {
-    await postUpload({ kind: 'text', text }, 30000);
-    $('textInput').value = '';
-    toast('已同步到电脑 ✓', 'ok');
-    await pollHello();
+    await api('/upload', {kind: 'text', text: text}, 30000);
+    el.value = '';
+    autoGrow();
+    toast('文字已同步到电脑 ✓', 'ok');
+    await refreshHello();
   } catch(e){
-    toast('发送失败：' + (e.message || '网络异常'), 'err');
+    toast('发送失败：' + errMsg(e), 'err');
   } finally {
-    sending = false;
+    sendingText = false;
     $('btnText').disabled = false;
   }
 }
-async function sendPicked(files, kind){
+async function sendImages(files){
+  if(!ALLOW_IMAGES){ toast('当前模式不支持图片', 'warn'); return; }
   const list = Array.from(files || []);
   if(!list.length) return;
-  if(kind === 'image' && !ALLOW_IMAGES) return;
-  if(kind === 'file' && !ALLOW_FILES) return;
-  if(kind === 'image' && list.length > MAX_IMAGES){
-    toast('一次最多发送 ' + MAX_IMAGES + ' 张图片', 'warn');
-    list.splice(MAX_IMAGES);
-  }
-  if(sending) return;
-  sending = true;
-  let ok = 0;
-  for(const f of list){
+  const max = Math.max(1, MAX_IMAGES);
+  const batch = list.slice(0, max);
+  if(list.length > max) toast('一次最多同步 ' + max + ' 张图片', 'warn');
+  let sent = 0;
+  for(let i = 0; i < batch.length; i++){
+    const f = batch[i];
+    toast('正在同步图片 ' + (i + 1) + '/' + batch.length + '…', '');
     try {
-      if(kind === 'image'){
-        const data = await compressImage(f);
-        await postUpload({ kind: 'image', data, name: f.name || 'image.jpg', size: f.size }, 90000);
-      } else {
-        if(f.size > 32 * 1024 * 1024) throw new Error('文件超过 32MB');
-        const data = await fileToDataURL(f);
-        await postUpload({ kind: 'file', data, name: f.name || 'file', mime: f.type || 'application/octet-stream' }, 120000);
-      }
-      ok++;
+      const data = await compressImage(f);
+      await api('/upload', {
+        kind: 'image',
+        data: data,
+        name: f.name || ('图片' + (i + 1)),
+        size: f.size || 0
+      }, 120000);
+      sent++;
     } catch(e){
-      toast('「' + (f.name || '文件') + '」发送失败：' + (e.message || '网络异常'), 'err');
+      toast('「' + (f.name || '图片') + '」同步失败：' + errMsg(e), 'err');
     }
   }
-  sending = false;
-  if(ok > 0){
-    toast('已同步到电脑 ✓', 'ok');
-    await pollHello();
+  if(sent > 0){
+    toast('已同步 ' + sent + ' 张图片到电脑 ✓', 'ok');
+    await refreshHello();
+  }
+}
+async function sendFiles(files){
+  if(!ALLOW_FILES){ toast('当前模式不支持文档', 'warn'); return; }
+  const list = Array.from(files || []);
+  if(!list.length) return;
+  let sent = 0;
+  for(let i = 0; i < list.length; i++){
+    const f = list[i];
+    try {
+      if(f.size > 32 * 1024 * 1024) throw new Error('文件超过 32MB');
+      toast('正在同步「' + (f.name || '文件') + '」…', '');
+      const data = await fileToDataURL(f);
+      await api('/upload', {
+        kind: 'file',
+        data: data,
+        name: f.name || 'file',
+        mime: f.type || 'application/octet-stream'
+      }, 120000);
+      sent++;
+    } catch(e){
+      toast('「' + (f.name || '文件') + '」同步失败：' + errMsg(e), 'err');
+    }
+  }
+  if(sent > 0){
+    toast('已同步 ' + sent + ' 个文档到电脑 ✓', 'ok');
+    await refreshHello();
   }
 }
 
-/* ---------- 对话内容 ---------- */
-function renderConv(list){
-  const box = $('conv');
-  const sig = (list || []).map(m => (m.role || '') + ':' + (m.text || '')).join('|');
-  if(sig === convSig) return;
-  convSig = sig;
-  box.textContent = '';
-  if(!list.length){ box.innerHTML = '<div class="empty">暂无对话记录</div>'; return; }
-  for(const m of list){
-    const div = document.createElement('div');
-    div.className = 'msg ' + (m.role === 'user' ? 'user' : 'ai');
-    div.textContent = m.text || (m.image ? '[图片]' : (m.docName ? '[文档] ' + m.docName : ''));
-    box.appendChild(div);
-  }
-  box.scrollTop = box.scrollHeight;
-}
-async function pollConv(){
-  try {
-    const j = await api('/conversation');
-    renderConv(j.messages || []);
-  } catch(e){ /* 断开状态由 hello 轮询提示 */ }
+function autoGrow(){
+  const el = $('textInput');
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
 }
 
-/* ---------- 会话切换 / 新对话 ---------- */
-function renderSessions(list){
-  const box = $('sessionList');
-  const sig = (list || []).map(s => s.id + ':' + s.title + ':' + (s.current ? '1' : '0')).join('|');
-  if(sig === sessionSig) return;
-  sessionSig = sig;
-  box.textContent = '';
-  if(!list.length){ box.innerHTML = '<div class="empty">暂无对话</div>'; return; }
-  for(const s of list){
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'session' + (s.current ? ' active' : '');
-    btn.textContent = s.title || '新会话';
-    btn.onclick = () => switchSession('open', s.id);
-    box.appendChild(btn);
-  }
-}
-async function pollSessions(){
-  try {
-    const j = await api('/sessions');
-    renderSessions(j.sessions || []);
-  } catch(e){ /* 断开状态由 hello 轮询提示 */ }
-}
-async function switchSession(action, id){
-  try {
-    await api('/session', { action, id: id || '' });
-    closeDrawer();
-    await pollConv();
-    await pollSessions();
-    toast(action === 'new' ? '已新建对话' : '已切换对话', 'ok');
-  } catch(e){
-    toast('操作失败：' + (e.message || '网络异常'), 'err');
-  }
-}
-function openDrawer(){
-  $('drawer').classList.add('open');
-  $('drawerMask').classList.remove('hidden');
-  pollSessions();
-}
-function closeDrawer(){
-  $('drawer').classList.remove('open');
-  $('drawerMask').classList.add('hidden');
-}
-
-async function pollHello(){
-  try {
-    const j = await api('/hello');
-    setLink(true);
-    return j;
-  } catch(e){
-    setLink(false);
-    return null;
-  }
-}
-
-/* ---------- 每 2.5 秒轮询：连接状态 + 对话 ---------- */
 let pollTimer = null;
 function startPolling(){
-  stopPolling();
-  pollTimer = setInterval(() => {
-    pollHello();
-    pollConv();
-  }, 2500);
+  if(pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => { refreshHello(); }, 3000);
 }
-function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } }
 
 /* ---------- 绑定 ---------- */
-$('btnMenu').onclick = openDrawer;
-$('btnCloseDrawer').onclick = closeDrawer;
-$('drawerMask').onclick = closeDrawer;
-$('btnNew').onclick = () => switchSession('new');
-$('btnDrawerNew').onclick = () => switchSession('new');
 $('btnText').onclick = sendText;
+$('textInput').addEventListener('input', autoGrow);
 $('textInput').addEventListener('keydown', e => {
   if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendText(); }
 });
 $('btnAdd').onclick = () => $('addMenu').classList.toggle('hidden');
-const bindPick = (btn, input, kind) => {
-  $(btn).onclick = () => {
-    $('addMenu').classList.add('hidden');
-    $(input).click();
-  };
-  $(input).onchange = e => {
-    sendPicked(e.target.files, kind);
-    e.target.value = '';
-  };
-};
-bindPick('btnCamera', 'inCamera', 'image');
-bindPick('btnGallery', 'inGallery', 'image');
-bindPick('btnFile', 'inFile', 'file');
+$('btnCamera').onclick = () => { $('addMenu').classList.add('hidden'); $('inCamera').click(); };
+$('btnGallery').onclick = () => { $('addMenu').classList.add('hidden'); $('inGallery').click(); };
+$('btnFile').onclick = () => { $('addMenu').classList.add('hidden'); $('inFile').click(); };
+$('inCamera').onchange = e => { sendImages(e.target.files); e.target.value = ''; };
+$('inGallery').onchange = e => { sendImages(e.target.files); e.target.value = ''; };
+$('inFile').onchange = e => { sendFiles(e.target.files); e.target.value = ''; };
 document.addEventListener('click', e => {
   if(!$('addMenu').classList.contains('hidden') && !e.target.closest('#addMenu') && !e.target.closest('#btnAdd')){
     $('addMenu').classList.add('hidden');
   }
 });
-
 window.addEventListener('offline', () => setLink(false));
-window.addEventListener('online', () => { pollHello().then(j => { if(j) pollConv(); }); });
+window.addEventListener('online', () => { refreshHello(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden) refreshHello(); });
 
-(async function init(){
-  await pollHello();
-  pollConv();
+(function init(){
+  renderSent();
+  autoGrow();
+  refreshHello();
   startPolling();
 })();
 </script>
 </body>
 </html>
 '''
-      .replaceFirst('TITLE', safeTitle)
+      .replaceAll('__TITLE__', safeTitle)
       .replaceFirst('__BASE__', base)
       .replaceFirst('__MAX_IMAGES__', '$maxImages')
       .replaceFirst('__ALLOW_IMAGES__', allowImages ? 'true' : 'false')

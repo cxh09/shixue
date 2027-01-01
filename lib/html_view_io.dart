@@ -7,18 +7,22 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'html_height_script.dart';
+import 'html_view_desktop.dart';
 import 'models.dart';
 
 /// 测试环境：预热涉及真实 socket 与大文件读取，单元测试里必须跳过
 final bool _isTestEnv = Platform.environment.containsKey('FLUTTER_TEST');
 
-Widget buildHtmlView(String html, {Key? key}) => _WebViewHtml(html, key: key);
+Widget buildHtmlView(String html, {Key? key}) =>
+    Platform.isWindows ? desktopBuildHtmlView(html, key: key) : _WebViewHtml(html, key: key);
 
 Widget buildAdaptiveHtmlView(
   String html, {
   Key? key,
   ValueChanged<double>? onHeight,
-}) => _WebViewHtml(html, key: key, onHeight: onHeight);
+}) => Platform.isWindows
+    ? desktopBuildHtmlView(html, key: key, onHeight: onHeight)
+    : _WebViewHtml(html, key: key, onHeight: onHeight);
 
 /// Android / iOS：系统 WebView 加载 AI 输出的单文件 HTML。
 /// 脚本可执行，但禁止页面跳转到外部地址，运行内容完全离线。
@@ -120,7 +124,8 @@ class _WebViewHtmlState extends State<_WebViewHtml> {
   }
 }
 
-Widget buildUrlView(String url) => _UrlWebView(url);
+Widget buildUrlView(String url) =>
+    Platform.isWindows ? desktopBuildUrlView(url) : _UrlWebView(url);
 
 class _UrlWebView extends StatefulWidget {
   final String url;
@@ -195,7 +200,8 @@ bool _isMoyuHost(Uri? u) {
   return host == 'yy2g.cxhhh.cn' || host.endsWith('.yy2g.cxhhh.cn');
 }
 
-Widget buildMoyuView() => const _MoyuWebView();
+Widget buildMoyuView() =>
+    Platform.isWindows ? desktopBuildMoyuView() : const _MoyuWebView();
 
 /// 停止小程序页面里的所有音视频（BGM / 音效）并卸载页面。
 ///
@@ -221,6 +227,7 @@ const String _stopMediaScript = r'''
 ''';
 
 Future<void> disposeMoyuView() async {
+  if (Platform.isWindows) return desktopDisposeMoyuView();
   final c = _activeMoyuController;
   _activeMoyuController = null;
   if (c == null) return;
@@ -241,7 +248,9 @@ Future<void> prewarmMoyuView() async {}
 /// 隐藏的预热 WebView：放在屏幕外加载小程序入口页，让浏览器缓存与 JS 引擎
 /// 提前热身；加载完成（或超时）后立即卸载页面并回调 onDone，界面无任何感知。
 Widget buildMoyuPrewarmView({required VoidCallback onDone}) =>
-    _MoyuPrewarmView(onDone: onDone);
+    Platform.isWindows
+        ? desktopBuildMoyuPrewarmView(onDone: onDone)
+        : _MoyuPrewarmView(onDone: onDone);
 
 class _MoyuPrewarmView extends StatefulWidget {
   final VoidCallback onDone;
@@ -501,6 +510,7 @@ class _MoyuWebViewState extends State<_MoyuWebView> {
 
 /// Flutter 原生「重新进入小程序」菜单项：重新加载在线入口页
 Future<void> reloadMoyuView() async {
+  if (Platform.isWindows) return desktopReloadMoyuView();
   final c = _activeMoyuController;
   if (c == null) return;
   await c.loadRequest(Uri.parse(kMoyuUrl));

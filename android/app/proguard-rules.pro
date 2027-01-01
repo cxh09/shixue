@@ -20,3 +20,10 @@
 -keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
 -dontwarn kotlinx.coroutines.**
 -dontwarn org.jetbrains.annotations.**
+
+# 文档预览（flutter_preview_file -> pdfbox / poi）引用的可选桌面端类
+-dontwarn com.gemalto.jp2.**
+-dontwarn java.awt.**
+-dontwarn javax.xml.bind.**
+-dontwarn org.apache.poi.**
+-dontwarn com.tom_roush.**

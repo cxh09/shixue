@@ -23,18 +23,27 @@ class PhoneSyncServer {
     this.sessionsProvider,
     this.onSelectSession,
     this.onNewSession,
+    this.configProvider,
+    this.configSaver,
+    this.chatHandler,
     this.title = '手机联动',
     this.allowImages = true,
     this.allowFiles = true,
     this.allowText = true,
     this.maxImages = 9,
-  }) : token = token ?? '';
+  }) : token = token ?? '',
+       onItem = onItem ?? ((_) {});
   final String token;
+  void Function(PhoneSyncItem item) onItem;
   void Function(String id, String key)? onDelete;
   final String Function()? conversationProvider;
   final String Function()? sessionsProvider;
   final void Function(String id)? onSelectSession;
   final VoidCallback? onNewSession;
+  final String Function()? configProvider;
+  final String? Function(Map<String, dynamic> data)? configSaver;
+  final Future<String> Function(List<Map<String, dynamic>> messages)?
+      chatHandler;
   final String title;
   final bool allowImages;
   final bool allowFiles;
@@ -47,10 +56,11 @@ class PhoneSyncServer {
   Future<void> stop() async {}
   Future<void> refreshIps() async {}
   void switchIp(String ip) {}
-  void attachListeners({
+  VoidCallback attachListeners({
     required void Function(PhoneSyncItem item) onItem,
     void Function(String id, String key)? onDelete,
-  }) {}
+  }) =>
+      () {};
 }
 
 /// 底层错误转用户可读文案；占位实现直接返回原文。
@@ -65,6 +75,9 @@ Future<PhoneSyncResult?> showPhoneSyncSheet(
   String Function()? sessionsProvider,
   void Function(String id)? onSelectSession,
   VoidCallback? onNewSession,
+  String Function()? configProvider,
+  String? Function(Map<String, dynamic> data)? configSaver,
+  Future<String> Function(List<Map<String, dynamic>> messages)? chatHandler,
   int maxImages = 9,
   bool allowImages = true,
   bool allowFiles = true,

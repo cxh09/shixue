@@ -12,10 +12,14 @@ import 'package:shixue_ai/widgets.dart';
 
 /// 模拟 Android 系统返回键
 Future<void> popRoute(WidgetTester tester) async {
-  final packet =
-      const JSONMethodCodec().encodeMethodCall(const MethodCall('popRoute'));
-  await tester.binding.defaultBinaryMessenger
-      .handlePlatformMessage('flutter/navigation', packet, (_) {});
+  final packet = const JSONMethodCodec().encodeMethodCall(
+    const MethodCall('popRoute'),
+  );
+  await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+    'flutter/navigation',
+    packet,
+    (_) {},
+  );
 }
 
 void main() {
@@ -34,8 +38,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 450));
   }
 
-  testWidgets('外观选项页：显示模式、字体大小、内置字体在同一页，选中即生效',
-      (WidgetTester tester) async {
+  testWidgets('外观选项页：显示模式、字体大小、内置字体在同一页，选中即生效', (WidgetTester tester) async {
     final app = await boot(tester);
     C.setDark(true);
     app.settings.theme = 'dark';
@@ -52,9 +55,17 @@ void main() {
     expect(find.text('显示模式'), findsOneWidget);
     expect(find.text('字体大小'), findsOneWidget);
     expect(find.text('软件内置字体'), findsOneWidget);
+    expect(find.text('外观效果'), findsOneWidget);
+    expect(find.byKey(const ValueKey('glass-effect-switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('appearance-theme-dark')), findsOneWidget);
-    expect(find.byKey(const ValueKey('appearance-theme-light')), findsOneWidget);
-    expect(find.byKey(const ValueKey('appearance-theme-system')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('appearance-theme-light')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('appearance-theme-system')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('font-scale-switch')), findsOneWidget);
     expect(find.byKey(const ValueKey('builtin-font-switch')), findsOneWidget);
 
@@ -70,6 +81,37 @@ void main() {
     await settle(tester);
     expect(app.settings.theme, 'system');
 
+    // 外观效果：纯透明遮罩（默认）⇄ 毛玻璃效果，选中即切换性能模式并持久化
+    final glassStrip = find.byKey(const ValueKey('glass-effect-switch'));
+    await tester.ensureVisible(glassStrip);
+    await tester.pump();
+    expect(
+      find.descendant(of: glassStrip, matching: find.text('纯透明遮罩')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: glassStrip, matching: find.text('毛玻璃效果')),
+      findsOneWidget,
+    );
+    expect(app.settings.perfMode, isTrue);
+    expect(find.byKey(const ValueKey('glass-effect-desc')), findsOneWidget);
+    await tester.tap(
+      find.descendant(of: glassStrip, matching: find.text('毛玻璃效果')),
+    );
+    await settle(tester);
+    expect(app.settings.perfMode, isFalse);
+    expect(C.perfMode, isFalse);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('glass-effect-desc'))).data,
+      contains('当前为毛玻璃效果'),
+    );
+    await tester.tap(
+      find.descendant(of: glassStrip, matching: find.text('纯透明遮罩')),
+    );
+    await settle(tester);
+    expect(app.settings.perfMode, isTrue);
+    expect(C.perfMode, isTrue);
+
     // 字体大小：点「大」即时生效并持久化档位
     final strip = find.byKey(const ValueKey('font-scale-switch'));
     await tester.ensureVisible(strip);
@@ -82,8 +124,7 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('字体大小：切换档位会改变全局文字缩放，异常值吸附到最近档位',
-      (WidgetTester tester) async {
+  testWidgets('字体大小：切换档位会改变全局文字缩放，异常值吸附到最近档位', (WidgetTester tester) async {
     final app = await boot(tester);
     await settle(tester);
     double scale() {
@@ -114,18 +155,19 @@ void main() {
     expect(saved.fontScale, 1.35);
   });
 
-  testWidgets('记忆入口移到「我的」页：进入独立记忆页，每日页不再有推荐/记忆分段',
-      (WidgetTester tester) async {
+  testWidgets('记忆入口移到「我的」页：进入独立记忆页，每日页不再有推荐/记忆分段', (WidgetTester tester) async {
     final app = await boot(tester);
     app.switchTab('home');
     await tester.pump(const Duration(milliseconds: 420));
     expect(find.byKey(const ValueKey('daily-sub-switch')), findsNothing);
     expect(
-        find.descendant(of: find.byType(DailyTab), matching: find.text('每日')),
-        findsOneWidget);
+      find.descendant(of: find.byType(DailyTab), matching: find.text('每日')),
+      findsOneWidget,
+    );
     expect(
-        find.descendant(of: find.byType(DailyTab), matching: find.text('拾学 AI')),
-        findsNothing);
+      find.descendant(of: find.byType(DailyTab), matching: find.text('拾学 AI')),
+      findsNothing,
+    );
 
     app.switchTab('mine');
     await settle(tester);
@@ -146,22 +188,27 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('批改页：点当前模式先弹面板，选「整卷批改」后才切换',
-      (WidgetTester tester) async {
+  testWidgets('批改页：点当前模式先弹面板，选「整卷批改」后才切换', (WidgetTester tester) async {
     final app = await boot(tester);
     app.goCorrect('single');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 420));
     expect(app.correctMode, 'single');
 
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16,
+      ),
+    );
     await settle(tester);
     expect(find.byType(ButtonStrip), findsOneWidget);
     expect(app.correctMode, 'single');
 
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '整卷批改' && w.style?.fontSize == 14));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == '整卷批改' && w.style?.fontSize == 14,
+      ),
+    );
     await settle(tester);
     // 选中后面板保持打开，确认后才切换
     expect(find.byType(ButtonStrip), findsOneWidget);
@@ -181,8 +228,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 420));
     expect(app.correctView, isNot('idle'));
 
-    await tester.tap(find.byWidgetPredicate(
-        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is Text && w.data == '单题答疑' && w.style?.fontSize == 16,
+      ),
+    );
     await settle(tester);
     expect(find.byType(ButtonStrip), findsOneWidget);
     expect(openSheetCount, 1);

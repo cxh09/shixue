@@ -108,7 +108,6 @@ html,body{margin:0;padding:0;height:100%;background:#0A0A0C;overflow:hidden;
 .shixue-btn{width:40px;height:40px;flex:0 0 40px;border:0;border-radius:20px;background:#1D1E23;
   color:#FFFFFF;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
 .shixue-btn:active{background:#2C2E36;}
-.shixue-btn.active{color:#FBBF24;}
 .shixue-btn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;
   stroke-linecap:round;stroke-linejoin:round;}
 .shixue-title{flex:1;min-width:0;color:#FFFFFF;font-size:15px;font-weight:600;
@@ -129,8 +128,6 @@ html,body{margin:0;padding:0;height:100%;background:#0A0A0C;overflow:hidden;
   <button class="shixue-btn" title="关闭" onclick="if(history.length>1){history.back();}else{window.close();}"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   <div class="shixue-title">$escapedTitle</div>
   <button class="shixue-btn" title="查看源代码" onclick="shixueToggleSrc()"><svg viewBox="0 0 24 24"><path d="m18 16 4-4-4-4M6 8l-4 4 4 4M14.5 4l-5 16"/></svg></button>
-  <button class="shixue-btn" id="shixue-qr-btn" title="复制链接" onclick="shixueCopyLink()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 14h3v3h-3zM14 18h3v3h-3zM19 19h2v2h-2z"/></svg></button>
-  <button class="shixue-btn" id="shixue-fav-btn" title="收藏" onclick="shixueToggleFav(this)"><svg viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg></button>
   <button class="shixue-btn" title="重新运行" onclick="shixueReload()"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></svg></button>
 </div>
 <div class="shixue-frame-wrap" id="shixue-frame-wrap">
@@ -156,25 +153,6 @@ function shixueReload(){
   f.srcdoc=f.getAttribute('srcdoc');
   shixueToast('已重新运行');
 }
-function shixueCopyLink(){
-  var u=location.href;
-  function done(){shixueToast('链接已复制');}
-  if(navigator.clipboard&&navigator.clipboard.writeText){
-    navigator.clipboard.writeText(u).then(done,function(){shixueToast(u);});
-  }else{
-    var i=document.createElement('textarea');i.value=u;document.body.appendChild(i);i.select();
-    try{document.execCommand('copy');done();}catch(e){shixueToast(u);}
-    i.remove();
-  }
-}
-function shixueToggleFav(btn){
-  var on=btn.classList.toggle('active');
-  try{localStorage.setItem('shixue_lan_fav',on?'1':'0');}catch(e){}
-  shixueToast(on?'已收藏':'已取消收藏');
-}
-try{if(localStorage.getItem('shixue_lan_fav')==='1'){
-  document.getElementById('shixue-fav-btn').classList.add('active');
-}}catch(e){}
 </script>
 </body>
 </html>''';

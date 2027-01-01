@@ -73,6 +73,14 @@ void main() {
     app.dispose();
   });
 
+  testWidgets('小屏横屏（词典笔 640x360）同样启用平板端 UI', (WidgetTester tester) async {
+    final app = await bootTablet(tester, logical: const Size(640, 360));
+    expect(find.byKey(const ValueKey('root-nav-rail')), findsOneWidget);
+    expect(find.byKey(const ValueKey('root-bottom-bar')), findsNothing);
+    expect(tester.takeException(), isNull);
+    app.dispose();
+  });
+
   testWidgets('只要竖屏就启用手机端 UI（不看设备类型）', (WidgetTester tester) async {
     final app = await bootTablet(tester, logical: const Size(800, 1280));
     expect(find.byKey(const ValueKey('root-bottom-bar')), findsOneWidget);

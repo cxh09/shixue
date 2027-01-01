@@ -121,7 +121,8 @@ void main() {
     final row = find.byKey(const ValueKey('ime-source-row'));
     expect(row, findsOneWidget);
     expect(app.settings.imeEnabled, isFalse);
-    expect(find.text('系统键盘'), findsWidgets);
+    // 我的页不再展示当前值文案，只保留入口
+    expect(find.text('系统键盘'), findsNothing);
 
     await tester.tap(row);
     await _pumpPage(tester);
@@ -253,7 +254,6 @@ void main() {
 
     final row = find.byKey(const ValueKey('ime-source-row'));
     expect(row, findsOneWidget);
-    expect(find.text('系统键盘'), findsWidgets);
     expect(find.text('外观选项'), findsOneWidget);
     expect(find.text('输入模式'), findsNothing);
 
@@ -306,7 +306,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byKey(const ValueKey('ime-source-row')), findsOneWidget);
-    expect(find.text('内置输入法'), findsOneWidget);
+    // 我的页行内不再显示「内置输入法 / 系统键盘」等当前值文案
+    expect(find.text('内置输入法'), findsNothing);
     expect(app.settings.imeEnabled, isTrue);
 
     await tester.tap(find.byKey(const ValueKey('ime-source-row')));
@@ -317,7 +318,8 @@ void main() {
     expect(app.settings.imeEnabled, isFalse);
     app.goBack();
     await _pumpPage(tester);
-    expect(find.text('系统键盘'), findsWidgets);
+    expect(find.byKey(const ValueKey('ime-source-row')), findsOneWidget);
+    expect(find.text('系统键盘'), findsNothing);
 
     app.dispose();
   });

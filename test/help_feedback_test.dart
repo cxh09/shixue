@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/manual.dart';
 import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/store.dart';
 
@@ -25,21 +26,45 @@ void main() {
     expect(app.sheet, 'help');
   }
 
-  testWidgets('我的页：帮助与反馈入口可打开，自助服务、搜索与常见问题可用',
-      (WidgetTester tester) async {
+  testWidgets('帮助与反馈：移除横幅与反馈卡，自助服务八项与常见问题可用', (WidgetTester tester) async {
     final app = await boot(tester);
     await openHelp(tester, app);
 
     expect(find.text('帮助与反馈'), findsWidgets);
-    expect(find.byKey(const ValueKey('help-banner')), findsOneWidget);
-    expect(find.byKey(const ValueKey('help-self-services')), findsOneWidget);
-    expect(find.byKey(const ValueKey('help-faq-card')), findsOneWidget);
-    expect(find.byKey(const ValueKey('help-feedback-card')), findsOneWidget);
+    // 顶部问候横幅与底部问题反馈区已删除
+    expect(find.byKey(const ValueKey('help-banner')), findsNothing);
+    expect(find.byKey(const ValueKey('help-feedback-card')), findsNothing);
+    expect(find.byKey(const ValueKey('help-feedback-history')), findsNothing);
 
-    // 自助服务：清除缓存给出提示
-    await tester.tap(find.byKey(const ValueKey('help-action-cache')));
-    await tester.pump();
-    expect(app.toast.text, '已清除图片缓存');
+    // 自助服务：新的八项入口
+    expect(find.byKey(const ValueKey('help-self-services')), findsOneWidget);
+    for (final key in [
+      'settings',
+      'memory',
+      'data',
+      'appearance',
+      'ime',
+      'deviceType',
+      'feedback',
+      'manual',
+    ]) {
+      expect(find.byKey(ValueKey('help-action-$key')), findsOneWidget);
+    }
+    for (final label in [
+      '模型接入',
+      '记忆管理',
+      '储存空间',
+      '外观设置',
+      '输入法',
+      '设备类型',
+      '反馈与建议',
+      '使用说明',
+    ]) {
+      expect(find.text(label), findsWidgets);
+    }
+    // 旧的入口文案已不在自助服务中
+    expect(find.byKey(const ValueKey('help-action-cache')), findsNothing);
+    expect(find.byKey(const ValueKey('help-action-history')), findsNothing);
 
     // 自助服务：模型接入跳转后返回仍回到帮助页
     await tester.tap(find.byKey(const ValueKey('help-action-settings')));
@@ -71,40 +96,103 @@ void main() {
     await tester.pump(const Duration(milliseconds: 4500));
   });
 
-  testWidgets('帮助与反馈：提交反馈后展示记录', (WidgetTester tester) async {
+  testWidgets('设备类型：电脑模式开关可切换并保留返回栈', (WidgetTester tester) async {
     final app = await boot(tester);
     await openHelp(tester, app);
 
-    // 反馈表单在页面下方，先滚动到可见区域
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('help-feedback-submit')),
-      300,
-      scrollable: find
-          .ancestor(
-            of: find.byKey(const ValueKey('help-feedback-card')),
+    await tester.tap(find.byKey(const ValueKey('help-action-deviceType')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(app.sheet, 'deviceType');
+    expect(find.byKey(const ValueKey('device-type-card')), findsOneWidget);
+    expect(app.pcActive, false);
+
+    await tester.tap(find.byKey(const ValueKey('device-type-pc-switch')));
+    await tester.pump();
+    expect(app.pcActive, true);
+    expect(app.toast.text, '电脑模式已开启');
+
+    app.closeSheet();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(app.sheet, 'help');
+    await tester.pump(const Duration(milliseconds: 4500));
+  });
+
+  testWidgets('反馈与建议：新页面可填写文字与提交，仅展示感谢状态不落盘', (WidgetTester tester) async {
+    final app = await boot(tester);
+    await openHelp(tester, app);
+
+    await tester.tap(find.byKey(const ValueKey('help-action-feedback')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(app.sheet, 'feedback');
+    expect(find.byKey(const ValueKey('feedback-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('feedback-add-image')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('feedback-tag-卡顿')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('feedback-input')),
+      '滑动列表时偶尔卡顿',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('feedback-submit')));
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.byKey(const ValueKey('feedback-done')), findsOneWidget);
+    expect(find.text('感谢你的反馈'), findsOneWidget);
+    expect(app.toast.text, '反馈已提交，感谢你的反馈');
+    expect(app.feedbacks, isEmpty);
+
+    await tester.tap(find.byKey(const ValueKey('feedback-again')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('feedback-card')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 4500));
+  });
+
+  testWidgets('使用说明：章节内容完整，顶部章节可跳转滚动', (WidgetTester tester) async {
+    final app = await boot(tester);
+    expect(kManualChapters.length, greaterThanOrEqualTo(10));
+
+    await openHelp(tester, app);
+    await tester.tap(find.byKey(const ValueKey('help-action-manual')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(app.sheet, 'manual');
+    expect(find.text('使用说明'), findsWidgets);
+    expect(find.byKey(const ValueKey('manual-chapter-bar')), findsOneWidget);
+    expect(find.textContaining('1. 快速开始'), findsOneWidget);
+    expect(find.textContaining('第一次使用：接入 AI 模型'), findsOneWidget);
+
+    final vertical = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('manual-list')),
             matching: find.byType(Scrollable),
           )
           .first,
     );
-    await tester.pump();
+    expect(vertical.position.pixels, 0);
 
-    await tester.tap(find.byKey(const ValueKey('help-tag-卡顿')));
-    await tester.pump();
-    await tester.enterText(
-      find.byKey(const ValueKey('help-feedback-input')),
-      '滑动列表时偶尔卡顿',
+    // 横向章节栏滚动到靠后的章节并点击跳转
+    final bar = find
+        .descendant(
+          of: find.byKey(const ValueKey('manual-chapter-bar')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('manual-chapter-storage')),
+      120,
+      scrollable: bar,
     );
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('help-feedback-submit')));
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(app.feedbacks.length, 1);
-    expect(app.feedbacks.first['text'], '滑动列表时偶尔卡顿');
-    expect(app.toast.text, '反馈已提交，感谢你的反馈');
-    expect(find.byKey(const ValueKey('help-feedback-history')), findsOneWidget);
-    expect(find.text('我的反馈 · 1 条'), findsOneWidget);
-    expect(find.text('滑动列表时偶尔卡顿'), findsOneWidget);
-    await tester.pump(const Duration(milliseconds: 4500));
+    await tester.tap(find.byKey(const ValueKey('manual-chapter-storage')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(vertical.position.pixels, greaterThan(0));
+    expect(find.textContaining('数据备份'), findsWidgets);
   });
 
   test('反馈记录随本机数据持久化恢复', () async {

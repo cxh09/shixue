@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/html_view.dart';
 import 'package:shixue_ai/scan.dart';
 import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/widgets.dart';
@@ -117,7 +118,7 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('扫码结果面板：普通文本只显示复制与带去答疑', (WidgetTester tester) async {
+  testWidgets('扫码结果面板：普通文本只显示文字框，不提供复制与填入答疑按钮', (WidgetTester tester) async {
     final app = AppState();
     addTearDown(app.dispose);
     app.onScanDetect('  这是一段二维码文字  ');
@@ -138,12 +139,43 @@ void main() {
 
     expect(find.byKey(const ValueKey('scan-result-text')), findsOneWidget);
     expect(find.text('这是一段二维码文字'), findsOneWidget);
-    expect(find.byKey(const ValueKey('scan-copy')), findsOneWidget);
-    expect(find.byKey(const ValueKey('scan-to-ask')), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-copy')), findsNothing);
+    expect(find.byKey(const ValueKey('scan-to-ask')), findsNothing);
     expect(find.byKey(const ValueKey('scan-open-link')), findsNothing);
   });
 
-  testWidgets('扫码结果面板：网址显示打开链接按钮', (WidgetTester tester) async {
+  testWidgets('扫描到网址：直接进入应用内 WebView，不再显示结果卡片按钮', (WidgetTester tester) async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    String? opened;
+    debugUrlViewBuilder = (url) {
+      opened = url;
+      return Text('WEBVIEW:$url');
+    };
+    addTearDown(() => debugUrlViewBuilder = null);
+    app.onScanDetect('https://example.com/notes');
+
+    await tester.pumpWidget(ShixueApp(app));
+    app.openSheet('scan');
+    await tester.pump();
+    for (var i = 0; i < 9; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byKey(const ValueKey('scan-webview')), findsOneWidget);
+    expect(find.text('WEBVIEW:https://example.com/notes'), findsOneWidget);
+    expect(opened, 'https://example.com/notes');
+    expect(find.byKey(const ValueKey('scan-result-card')), findsNothing);
+    expect(find.byKey(const ValueKey('scan-open-link')), findsNothing);
+
+    // 返回后清空结果、退出网页视图
+    await tester.tap(find.byKey(const ValueKey('scan-web-back')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(app.scanRaw, '');
+    expect(find.byKey(const ValueKey('scan-webview')), findsNothing);
+  });
+
+  testWidgets('扫码结果面板：网址只显示文本，不提供操作按钮', (WidgetTester tester) async {
     final app = AppState();
     addTearDown(app.dispose);
     app.onScanDetect('https://example.com/notes');
@@ -156,8 +188,11 @@ void main() {
     ));
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.byKey(const ValueKey('scan-open-link')), findsOneWidget);
-    expect(find.text('打开链接'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-result-text')), findsOneWidget);
+    expect(find.text('https://example.com/notes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-open-link')), findsNothing);
+    expect(find.byKey(const ValueKey('scan-copy')), findsNothing);
+    expect(find.byKey(const ValueKey('scan-to-ask')), findsNothing);
   });
 
   testWidgets('带去答疑：内容写入答疑输入框并切换 tab，结果随即清空', (WidgetTester tester) async {

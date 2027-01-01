@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'html_view.dart';
 import 'native.dart';
 import 'state.dart';
 import 'store.dart';
@@ -268,7 +269,24 @@ class ScanResultPanel extends StatelessWidget {
             _WifiInfo(wifi: wifi)
           else if (contact != null)
             _ContactInfo(contact: contact),
-          if (wifi == null && contact == null)
+          if (kind == ScanKind.text)
+            // 文本内容：只给一个文字框，用户可自行长按选择处理，不放任何操作按钮
+            Container(
+              constraints: const BoxConstraints(minHeight: 120, maxHeight: 260),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: C.fill,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  raw,
+                  key: const ValueKey('scan-result-text'),
+                  style: ts(14, color: C.text, h: 1.6),
+                ),
+              ),
+            )
+          else if (wifi == null && contact == null)
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -279,40 +297,42 @@ class ScanResultPanel extends StatelessWidget {
                 raw,
                 key: const ValueKey('scan-result-text'),
                 style: ts(14, color: C.text, h: 1.5),
-                maxLines: 6,
               ),
             ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _ScanBtn(
-                  key: const ValueKey('scan-copy'),
-                  icon: LucideIcons.copy,
-                  label: '复制',
-                  onTap: app.scanCopy,
-                ),
-              ),
-              if (link || wifi != null)
+          // 文本 / 网址不显示任何操作按钮：文本由用户自行处理，网址直接进应用内 WebView
+          if (!link && kind != ScanKind.text) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
                 Expanded(
                   child: _ScanBtn(
-                    key: const ValueKey('scan-open-link'),
-                    icon: link ? LucideIcons.externalLink : LucideIcons.wifi,
-                    label: link ? '打开链接' : '复制 Wi-Fi',
-                    onTap: link ? app.scanOpenLink : app.scanCopy,
+                    key: const ValueKey('scan-copy'),
+                    icon: LucideIcons.copy,
+                    label: '复制',
+                    onTap: app.scanCopy,
                   ),
                 ),
-              Expanded(
-                child: _ScanBtn(
-                  key: const ValueKey('scan-to-ask'),
-                  icon: LucideIcons.messageCircle,
-                  label: '填入答疑',
-                  accent: true,
-                  onTap: app.scanToAsk,
+                if (wifi != null)
+                  Expanded(
+                    child: _ScanBtn(
+                      key: const ValueKey('scan-open-link'),
+                      icon: LucideIcons.wifi,
+                      label: '复制 Wi-Fi',
+                      onTap: app.scanCopy,
+                    ),
+                  ),
+                Expanded(
+                  child: _ScanBtn(
+                    key: const ValueKey('scan-to-ask'),
+                    icon: LucideIcons.messageCircle,
+                    label: '填入答疑',
+                    accent: true,
+                    onTap: app.scanToAsk,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -544,9 +564,19 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
       final raw = normalizeScanRaw(barcode.rawValue ?? '');
       if (raw.isEmpty) continue;
       _lastHit = now;
+      final link = classifyScan(raw) == ScanKind.link;
       widget.app.onScanDetect(raw);
+      // 网页链接直接进应用内 WebView，相机先暂停，返回后再恢复取景
+      if (link) _pauseCamera();
       break;
     }
+  }
+
+  /// 关闭扫码结果 / 网页视图并恢复取景
+  void _closeScanResult() {
+    final wasLink = classifyScan(widget.app.scanRaw) == ScanKind.link;
+    widget.app.clearScan();
+    if (wasLink) _resumeCamera();
   }
 
   Future<void> _retryCamera() async {
@@ -611,7 +641,10 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final accent = app.accent;
-    final hasResult = app.scanRaw.isNotEmpty;
+    final scanRaw = app.scanRaw;
+    final hasResult = scanRaw.isNotEmpty;
+    final isLink =
+        hasResult && classifyScan(scanRaw) == ScanKind.link;
     final history = app.scanHistoryItems;
     // 黑色相机底：状态栏/导航栏图标强制浅色（不受浅色主题影响），
     // 导航栏透明由页面黑底自然延伸到小白条后面
@@ -622,7 +655,7 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
         canPop: !hasResult,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
-          app.clearScan();
+          _closeScanResult();
         },
         child: Material(
           color: Colors.black,
@@ -801,18 +834,91 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
                           // 最近识别历史：点一条可重新打开结果，长按移除
                           if (history.isNotEmpty) ...[
                             const SizedBox(height: 10),
-                            _ScanHistoryRow(app: app, items: history),
+                            _ScanHistoryRow(
+                              app: app,
+                              items: history,
+                              onPick: (raw) {
+                                app.pickScanHistory(raw);
+                                if (classifyScan(raw) == ScanKind.link) {
+                                  _pauseCamera();
+                                }
+                              },
+                            ),
                           ],
                         ],
                       ),
                     ),
                   ),
                 ),
-              // 结果弹层
-              if (hasResult) ScanResultPanel(app),
+              // 扫描到网页：直接应用内 WebView 打开；其他结果展示结果卡片
+              if (isLink)
+                Positioned.fill(
+                  child: _ScanWebOverlay(
+                    url: scanRaw,
+                    onBack: _closeScanResult,
+                  ),
+                )
+              else if (hasResult)
+                ScanResultPanel(app),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 扫描到网页后直接显示的应用内 WebView 全屏页（顶部返回 + 地址，底部网页内容）。
+class _ScanWebOverlay extends StatelessWidget {
+  final String url;
+  final VoidCallback onBack;
+  const _ScanWebOverlay({Key? key, required this.url, required this.onBack})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = Uri.tryParse(url.trim());
+    final title = (uri != null && uri.host.isNotEmpty) ? uri.host : '网页';
+    return Material(
+      key: const ValueKey('scan-webview'),
+      color: C.bg,
+      child: Column(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: Container(
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              color: C.bg,
+              child: Row(
+                children: [
+                  RoundBtn(
+                    key: const ValueKey('scan-web-back'),
+                    icon: LucideIcons.chevronLeft,
+                    tooltip: '返回',
+                    onTap: onBack,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts(15, w: FontWeight.w700, color: C.strong),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            key: const ValueKey('scan-webview-body'),
+            child: ColoredBox(
+              color: Colors.white,
+              child: buildUrlView(url.trim()),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -823,7 +929,12 @@ class _ScanPageState extends State<ScanPage> with WidgetsBindingObserver {
 class _ScanHistoryRow extends StatelessWidget {
   final AppState app;
   final List<String> items;
-  const _ScanHistoryRow({required this.app, required this.items});
+  final void Function(String raw)? onPick;
+  const _ScanHistoryRow({
+    required this.app,
+    required this.items,
+    this.onPick,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -849,7 +960,13 @@ class _ScanHistoryRow extends StatelessWidget {
             child: GestureDetector(
               key: ValueKey('scan-history-$i'),
               behavior: HitTestBehavior.opaque,
-              onTap: () => app.pickScanHistory(raw),
+              onTap: () {
+                if (onPick != null) {
+                  onPick!(raw);
+                } else {
+                  app.pickScanHistory(raw);
+                }
+              },
               onLongPress: () => app.removeScanHistory(raw),
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 180),

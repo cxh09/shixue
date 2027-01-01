@@ -106,7 +106,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(app.sheet, isEmpty);
 
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
     app.dispose();
   });
 }

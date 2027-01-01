@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -126,7 +125,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     return '${app.tab}|$nav|${app.correctView}|${app.correctMode}|$reports|'
         '${app.sheet}|${app.sheetBack.join(',')}|'
         '${app.single.loading}/${app.exam.loading}|'
-        '${app.devMode}/${app.devFps}|${app.accent.hex.value}|${C.dark}';
+        '${app.devMode}/${app.devFps}|${app.accent.hex.value}|${C.dark}|'
+        '${app.settings.perfMode}';
   }
 
   /// 补间到目标状态：按时长与对应曲线走完剩余进度（从中间态接力也不跳变）
@@ -458,7 +458,7 @@ class _RootTabsState extends State<RootTabs>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 220),
       value: 1,
     );
     _barCtrl = AnimationController(
@@ -568,12 +568,14 @@ class _RootTabsState extends State<RootTabs>
       builder: (context, _) {
         final t = _ctrl.value;
         final animating = t < 1;
-        // 标准淡入淡出（fade through）：旧页先淡出，新页再淡入并轻微放大到位
+        // 短促交叉淡化（cross-fade）：旧页淡出与新页淡入重叠，新页在 15% 处
+        // 就开始显现，不保留「旧页先完全消失、新页再出现」的空档，
+        // 切换 tab（尤其相邻的 1↔2）不会有卡一下的停顿感。
         final outOpacity =
-            1 - Curves.easeOut.transform((t / 0.35).clamp(0.0, 1.0));
-        final inT = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+            1 - Curves.easeOut.transform((t / 0.55).clamp(0.0, 1.0));
+        final inT = ((t - 0.15) / 0.85).clamp(0.0, 1.0);
         final inOpacity = Curves.easeOutCubic.transform(inT);
-        final inScale = 0.97 + 0.03 * Curves.easeOutCubic.transform(inT);
+        final inScale = 0.985 + 0.015 * Curves.easeOutCubic.transform(inT);
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -608,28 +610,29 @@ class _RootTabsState extends State<RootTabs>
     final bottomPad = MediaQuery.of(context).padding.bottom;
     // 底栏总高必须与 _TabBar 的 height 一致（基础高 + 底部间距 + 安全区）
     final barFullH = 64.0 + _TabBar.kBottomGap + bottomPad;
-    final isAsk = widget.tab == 'ask';
     return Material(
       color: C.bg,
       child: Stack(
         children: [
-          // 答疑页底部是固定输入框，内容止于底栏顶边并随底栏收起/键盘 1:1 上移；
-          // 其余滚动页铺到屏幕底边、穿透到底栏背后被毛玻璃模糊，
-          // 由 BottomBarSpace 通知各主列表追加底部留白。
+          // 所有 Tab 内容铺满全屏（上到状态栏背后、下到底栏背后），
+          // 状态栏保持透明沉浸，滚动内容可以延伸到状态栏区域；
+          // 各 Tab 用 statusBarInset 自行给首屏留出状态栏与顶栏空间。
+          // 底部留白由 BottomBarSpace（静态底栏高）通知各主列表追加，
+          // 答疑页输入区另用 TabBarInset（随键盘/面板收起的实时可见高度）定位。
           AnimatedBuilder(
             animation: _barCtrl,
-            child: BottomBarSpace(
-              inset: isAsk ? 0 : barFullH,
-              child: SafeArea(top: true, bottom: false, child: content),
-            ),
+            child: content,
             builder: (context, child) {
               final factor = _barFactorOf(context, barFullH);
               return Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                bottom: isAsk ? barFullH * factor : 0,
-                child: child!,
+                bottom: 0,
+                child: BottomBarSpace(
+                  inset: barFullH,
+                  child: TabBarInset(inset: barFullH * factor, child: child!),
+                ),
               );
             },
           ),
@@ -748,19 +751,21 @@ class _NavRail extends StatelessWidget {
       key: const ValueKey('root-nav-rail'),
       width: 88,
       color: C.bg,
-      child: Column(
-        children: [
-          const SizedBox(height: 12),
-          _item(LucideIcons.messageCircle, '答疑', 'ask', accent),
-          _item(LucideIcons.alarmClock, '每日', 'home', accent),
-          _item(LucideIcons.layoutGrid, '应用', 'correct', accent),
-          _item(LucideIcons.user, '我的', 'mine', accent),
-          if (app.pcActive) ...[
-            const Spacer(),
-            _syncItem(app, accent),
-            const SizedBox(height: 12),
+      // 词典笔等小屏横屏弹键盘时可用高度很低，导航栏可滚动避免溢出
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(top: 12, bottom: 12),
+        child: Column(
+          children: [
+            _item(LucideIcons.messageCircle, '答疑', 'ask', accent),
+            _item(LucideIcons.alarmClock, '每日', 'home', accent),
+            _item(LucideIcons.layoutGrid, '应用', 'correct', accent),
+            _item(LucideIcons.user, '我的', 'mine', accent),
+            if (app.pcActive) ...[
+              const SizedBox(height: 12),
+              _syncItem(app, accent),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -841,23 +846,19 @@ class _NavRail extends StatelessWidget {
   }
 }
 
-/// 底部标签栏（伸缩标签样式）：
+/// 底部标签栏（胶囊标签样式）：
 /// 悬浮白色/深色胶囊条，底部留出 [kBottomGap] 间距、无阴影；
-/// 唯一的反色椭圆通过 AnimatedPositioned 在四个 tab 之间平滑滑动，
-/// 切换 tab 时整个椭圆移动到目标位置，同时槽位宽度（选中更宽、未选中更紧凑）平滑过渡。
+/// 四个槽位固定等宽，唯一的反色椭圆通过 AnimatedPositioned 在槽位间单向滑动，
+/// 选中项在原地展开为图标+文字、未选中收起为纯图标，不发生槽位重排。
 class _TabBar extends StatelessWidget {
   final AppState app;
   final String active;
   const _TabBar(this.app, this.active, {Key? key}) : super(key: key);
 
-  static const _animDuration = Duration(milliseconds: 260);
+  static const _animDuration = Duration(milliseconds: 220);
 
   /// 胶囊条与屏幕底边（小白条区域）之间留出的间距
   static const double kBottomGap = 10;
-
-  /// 选中槽位宽度占比：其余三个槽位均分剩余（(1 - 0.36) / 3 ≈ 0.2133）。
-  /// 0.36 可保证 320 窄屏下选中胶囊（图标+文字）不溢出槽位。
-  static const double kActiveSlotShare = 0.36;
 
   static const List<_TabItem> _tabs = [
     _TabItem(LucideIcons.messageCircle, '答疑', 'ask'),
@@ -881,12 +882,15 @@ class _TabBar extends StatelessWidget {
             child: IgnorePointer(
               child: GlassVeil(
                 key: const ValueKey('root-bottom-glass'),
+                // 全底栏唯一一层真高斯模糊：滚动时也持续保留毛玻璃，
+                // 参数收敛到 blur=3、opacity=0.55，胶囊/外圈只做染色不再叠模糊。
                 tint: C.dark ? C.fill : C.card,
                 begin: Alignment.bottomCenter,
                 end: Alignment.topCenter,
                 opacity: 0.55,
-                blur: 22,
-                steps: 8,
+                blur: 3,
+                steps: 6,
+                opaque: false,
               ),
             ),
           ),
@@ -907,41 +911,28 @@ class _TabBar extends StatelessWidget {
                   // 胶囊条自身带半透明磨砂：背后内容透出时被高斯模糊
                   ClipRRect(
                     borderRadius: BorderRadius.circular(28),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    child: GlassBlur(
+                      sigma: 0,
                       child: Container(
                         height: 56,
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: dark
-                              ? const Color(0xC81D1E23)
-                              : const Color(0xD9FFFFFF),
+                          color: glassCapsuleFill(),
                           borderRadius: BorderRadius.circular(28),
                           border: dark ? Border.all(color: C.line) : null,
                         ),
                         child: LayoutBuilder(
                           builder: (context, box) {
                             final w = box.maxWidth;
-                            final activeW = w * kActiveSlotShare;
-                            final idleW = w * (1 - kActiveSlotShare) / 3;
                             final activeIdx = _tabs
                                 .indexWhere((t) => t.key == active)
                                 .clamp(0, 3);
-
-                            // 第 i 个槽位的起点与宽度（随 active 变化）
-                            double slotLeft(int i) {
-                              var x = 0.0;
-                              for (var j = 0; j < i; j++) {
-                                x += j == activeIdx ? activeW : idleW;
-                              }
-                              return x;
-                            }
-
-                            double slotWidth(int i) =>
-                                i == activeIdx ? activeW : idleW;
-
-                            // 选中椭圆宽度：包住图标+文字，且不超过选中槽位
-                            final pillW = (activeW - 4).clamp(0.0, 96.0);
+                            // 四个槽位固定等宽：切换时槽位本身不再左右挤动/重排，
+                            // 只有选中椭圆在固定槽位之间单向滑动（往右切时不会
+                            // 因为右侧槽位被重新分配宽度而出现“回弹/回缩”错觉）。
+                            // 图标+文字（选中态约 57dp）在 320 窄屏槽位（65dp）内仍放得下，
+                            // 极端字号由内部 FittedBox 等比缩小兜底。
+                            final slotW = w / _tabs.length;
 
                             return Stack(
                               key: const ValueKey('tab-bar-stack'),
@@ -951,12 +942,10 @@ class _TabBar extends StatelessWidget {
                                   key: const ValueKey('tab-active-pill'),
                                   duration: _animDuration,
                                   curve: Curves.easeOutCubic,
-                                  left:
-                                      slotLeft(activeIdx) +
-                                      (slotWidth(activeIdx) - pillW) / 2,
+                                  left: activeIdx * slotW,
                                   top: 0,
                                   bottom: 0,
-                                  width: pillW,
+                                  width: slotW,
                                   child: Container(
                                     decoration: BoxDecoration(
                                       color: C.strong,
@@ -964,16 +953,14 @@ class _TabBar extends StatelessWidget {
                                     ),
                                   ),
                                 ),
-                                // 四个 tab 内容：槽位宽度带过渡动画，图标/文字随槽位滑到新位置
+                                // 四个 tab 内容固定在各自槽位，仅文字展开/收起带过渡
                                 for (var i = 0; i < _tabs.length; i++)
-                                  AnimatedPositioned(
+                                  Positioned(
                                     key: ValueKey('tab-slot-$i'),
-                                    duration: _animDuration,
-                                    curve: Curves.easeOutCubic,
-                                    left: slotLeft(i),
+                                    left: i * slotW,
                                     top: 0,
                                     bottom: 0,
-                                    width: slotWidth(i),
+                                    width: slotW,
                                     child: _tab(
                                       _tabs[i],
                                       active == _tabs[i].key,

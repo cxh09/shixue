@@ -35,6 +35,14 @@ class AppStore {
   static Future<PickedDoc?> pickDocument() =>
       debugPickDocument != null ? debugPickDocument!() : impl.pickDocument();
 
+  /// 测试注入：替代相册二维码识别
+  static Future<String?> Function()? debugPickQrImage;
+
+  /// 从相册选图识别二维码：返回二维码原文；未识别或取消返回 null
+  static Future<String?> pickQrImage() => debugPickQrImage != null
+      ? debugPickQrImage!()
+      : impl.pickQrImage();
+
   /// source: 'camera' | 'gallery'；返回 JPEG data URL，取消时返回 null
   static Future<String?> pickImage(String source) =>
       debugPickImage != null ? debugPickImage!(source) : impl.pickImage(source);
@@ -43,6 +51,15 @@ class AppStore {
   static Future<List<String>> pickMultiImages() => debugPickMultiImages != null
       ? debugPickMultiImages!()
       : impl.pickMultiImages();
+
+  /// 把选中的文档字节缓存到应用私有目录，供对话气泡应用内预览使用。
+  /// 返回本地绝对路径；不支持时返回 null。
+  static Future<String?> saveDocPreview(String name, Uint8List bytes) =>
+      impl.saveDocPreview(name, bytes);
+
+  /// 本地预览文件是否仍存在（缓存被系统清理后Preview入口会给出提示）
+  static Future<bool> docPreviewExists(String path) =>
+      impl.docPreviewExists(path);
 
   /// 仅测试注入：非空时替代平台实现，便于在单测里验证备份内容与导入流程
   static Future<String?> Function(String name, String content)? debugExportFile;
@@ -66,4 +83,19 @@ class AppStore {
   /// 选择并读取文本文件；取消时返回 null
   static Future<String?> importFile() =>
       debugImportFile != null ? debugImportFile!() : impl.importFile();
+
+  /// 把自动备份写进应用私有目录（不弹系统界面）；返回文件路径
+  static Future<String?> writeAutoBackup(String name, String content) =>
+      impl.writeAutoBackup(name, content);
+
+  /// 列出应用私有目录里最近自动备份的路径（按时间新→旧）
+  static Future<List<String>> listAutoBackups() => impl.listAutoBackups();
+
+  /// 读取指定自动备份文件内容
+  static Future<String?> readAutoBackup(String path) =>
+      impl.readAutoBackup(path);
+
+  /// 删除指定自动备份文件
+  static Future<void> deleteAutoBackup(String path) =>
+      impl.deleteAutoBackup(path);
 }

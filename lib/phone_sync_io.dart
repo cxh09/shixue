@@ -42,12 +42,16 @@ class PhoneSyncRecord {
   /// 手机端「撤回」会带此 key 回来，电脑端据此移除对应上传项。
   final String key;
 
+  /// 列表展示用摘要：文字取前几十个字，图片 / 文件用名称。
+  final String preview;
+
   const PhoneSyncRecord({
     required this.id,
     required this.kind,
     required this.name,
     required this.size,
     this.key = '',
+    this.preview = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -56,6 +60,7 @@ class PhoneSyncRecord {
         'name': name,
         'size': size,
         'key': key,
+        if (preview.isNotEmpty) 'preview': preview,
       };
 }
 
@@ -72,8 +77,9 @@ class PhoneSyncServer {
   /// 手机端「已收到」列表出现「撤回」时回调（电脑端移除该上传项）
   void Function(String id, String key)? onDelete;
 
-  /// 弹层注入监听：把外部传入的 onItem/onDelete 与弹层自己的处理串起来
-  void attachListeners({
+  /// 弹层注入监听：把外部传入的 onItem/onDelete 与弹层自己的处理串起来。
+  /// 返回取消函数，弹层销毁时调用，避免常驻服务累积已销毁弹层的回调。
+  VoidCallback attachListeners({
     required void Function(PhoneSyncItem item) onItem,
     void Function(String id, String key)? onDelete,
   }) {
@@ -87,7 +93,21 @@ class PhoneSyncServer {
       prevDelete?.call(id, key);
       onDelete?.call(id, key);
     };
+    return () {
+      this.onItem = prevItem;
+      this.onDelete = prevDelete;
+    };
   }
+
+  /// 手机页「API 配置」：读取电脑端模型接入配置（JSON，不含完整 Key）
+  final String Function()? configProvider;
+
+  /// 手机页「API 配置」：保存配置；返回 null 表示成功，否则返回错误文案
+  final String? Function(Map<String, dynamic> data)? configSaver;
+
+  /// 手机页直接对话：把网页带过来的消息历史交给电脑端代理请求 AI，返回回复文本
+  final Future<String> Function(List<Map<String, dynamic>> messages)?
+      chatHandler;
 
   /// 返回电脑端当前对话 JSON（供手机页展示）
   final String Function()? conversationProvider;
@@ -119,6 +139,7 @@ class PhoneSyncServer {
 
   /// 已收到列表（供手机端 /hello 轮询）
   final List<PhoneSyncRecord> _records = <PhoneSyncRecord>[];
+  List<PhoneSyncRecord> get records => List.unmodifiable(_records);
   final Set<String> _freshIds = <String>{};
   int _seq = 0;
 
@@ -134,6 +155,9 @@ class PhoneSyncServer {
     this.sessionsProvider,
     this.onSelectSession,
     this.onNewSession,
+    this.configProvider,
+    this.configSaver,
+    this.chatHandler,
     this.title = '手机联动',
     this.allowImages = true,
     this.allowFiles = true,
@@ -150,13 +174,41 @@ class PhoneSyncServer {
     ).join();
   }
 
-  Future<String> start() async {
+  Future<String>? _starting;
+  int _gen = 0;
+
+  Future<String> start() {
+    final cur = _starting;
+    if (cur != null) return cur;
+    final f = _doStart();
+    _starting = f;
+    f.whenComplete(() {
+      if (identical(_starting, f)) _starting = null;
+    }).catchError((_) => '');
+    return f;
+  }
+
+  Future<String> _doStart() async {
     await stop();
+    final gen = _gen;
     final server =
         await HttpServer.bind(InternetAddress.anyIPv4, 0, shared: false);
+    if (gen != _gen) {
+      try {
+        await server.close(force: true);
+      } catch (e) { logIgnored(e); }
+      throw StateError('服务已停止');
+    }
     _server = server;
+    // 关闭 Dart HttpServer 默认的 120 秒空闲连接巡检定时器：
+    // 常驻服务本身不依赖它清理连接，同时避免后台无意义的周期唤醒与测试残留定时器。
+    server.idleTimeout = null;
     server.listen(_handle, onError: (_) {}, cancelOnError: false);
     final all = await lanIPv4Addresses();
+    if (gen != _gen) {
+      await stop();
+      throw StateError('服务已停止');
+    }
     final ip = pickLanIp(all);
     if (ip == null) {
       await stop();
@@ -189,6 +241,7 @@ class PhoneSyncServer {
   }
 
   Future<void> stop() async {
+    _gen++;
     final s = _server;
     _server = null;
     _url = null;
@@ -207,6 +260,11 @@ class PhoneSyncServer {
     final key = item.kind == 'file'
         ? (item.name ?? 'file')
         : (item.kind == 'text' ? 'text' : _quickHash(item.image ?? ''));
+    var preview = item.displayName;
+    if (item.kind == 'text') {
+      final t = (item.text ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
+      preview = t.length > 60 ? '${t.substring(0, 60)}…' : t;
+    }
     final rec = PhoneSyncRecord(
       id: '${++_seq}-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}',
       kind: item.kind,
@@ -217,6 +275,7 @@ class PhoneSyncServer {
               ? (item.size ?? (item.image?.length ?? 0))
               : utf8.encode(item.text ?? '').length),
       key: key,
+      preview: preview,
     );
     _records.add(rec);
     _freshIds.add(rec.id);
@@ -278,6 +337,70 @@ class PhoneSyncServer {
         res.headers.contentType =
             ContentType('application', 'json', charset: 'utf-8');
         res.write(sessionsProvider?.call() ?? '{"sessions":[]}');
+        await res.close();
+        responded = true;
+        return;
+      }
+      if (req.method == 'GET' && path == '/api/config') {
+        res.headers.contentType =
+            ContentType('application', 'json', charset: 'utf-8');
+        res.write(configProvider?.call() ??
+            jsonEncode({
+              'ok': true,
+              'baseUrl': '',
+              'model': '',
+              'visionModel': '',
+              'hasKey': false,
+              'keyHint': '',
+              'thinking': true,
+              'webSearch': false,
+            }));
+        await res.close();
+        responded = true;
+        return;
+      }
+      if (req.method == 'POST' && path == '/api/config') {
+        final bytes = await _readLimited(req, 16 * 1024);
+        final decoded = jsonDecode(utf8.decode(bytes));
+        if (decoded is! Map) throw const FormatException('invalid config');
+        final data = Map<String, dynamic>.from(decoded);
+        final saver = configSaver;
+        final String? err = saver == null ? '当前模式不支持远程配置' : saver(data);
+        res.headers.contentType =
+            ContentType('application', 'json', charset: 'utf-8');
+        if (err != null) {
+          res.statusCode = HttpStatus.badRequest;
+          res.write(jsonEncode({'ok': false, 'error': err}));
+        } else {
+          var cfg = const <String, dynamic>{};
+          try {
+            final c = jsonDecode(configProvider?.call() ?? '{}');
+            if (c is Map) cfg = Map<String, dynamic>.from(c);
+          } catch (_) {}
+          res.write(jsonEncode({'ok': true, 'config': cfg}));
+        }
+        await res.close();
+        responded = true;
+        return;
+      }
+      if (req.method == 'POST' && path == '/api/chat') {
+        final bytes = await _readLimited(req, 32 * 1024 * 1024);
+        final decoded = jsonDecode(utf8.decode(bytes));
+        if (decoded is! Map) throw const FormatException('invalid chat payload');
+        final rawMsgs = decoded['messages'];
+        if (rawMsgs is! List || rawMsgs.isEmpty) {
+          throw const FormatException('消息不能为空');
+        }
+        final msgs = <Map<String, dynamic>>[];
+        for (final m in rawMsgs) {
+          if (m is Map) msgs.add(Map<String, dynamic>.from(m));
+        }
+        final handler = chatHandler;
+        if (handler == null) throw const FormatException('当前模式不支持在线对话');
+        final reply = await handler(msgs);
+        res.headers.contentType =
+            ContentType('application', 'json', charset: 'utf-8');
+        res.write(jsonEncode({'ok': true, 'reply': reply}));
         await res.close();
         responded = true;
         return;
@@ -370,7 +493,11 @@ class PhoneSyncServer {
     } catch (e) {
       if (!responded) {
         try {
-          res.statusCode = HttpStatus.badRequest;
+          // 令牌校验失败已单独返回 403；其余格式/大小错误区分 413，便于客户端提示
+          final msg = formatSyncError(e);
+          res.statusCode = msg.contains('过大')
+              ? HttpStatus.requestEntityTooLarge
+              : HttpStatus.badRequest;
           res.headers.contentType =
               ContentType('application', 'json', charset: 'utf-8');
           res.write(jsonEncode({'ok': false, 'error': formatSyncError(e)}));
@@ -437,7 +564,7 @@ List<String> sortLanIps(List<String> all) {
 }
 
 /// 弹出「手机联动」二维码弹层，返回手机上传的内容。
-/// 弹层关闭即停止服务器；[onItem] 可在主动同步模式下实时处理每一条上传。
+/// 传入外部常驻 [server] 时弹层关闭不会停止它；[onItem] 可在主动同步模式下实时处理每一条上传。
 Future<PhoneSyncResult?> showPhoneSyncSheet(
   BuildContext context, {
   String title = '手机联动',
@@ -445,6 +572,9 @@ Future<PhoneSyncResult?> showPhoneSyncSheet(
   String Function()? sessionsProvider,
   void Function(String id)? onSelectSession,
   VoidCallback? onNewSession,
+  String Function()? configProvider,
+  String? Function(Map<String, dynamic> data)? configSaver,
+  Future<String> Function(List<Map<String, dynamic>> messages)? chatHandler,
   int maxImages = 9,
   bool allowImages = true,
   bool allowFiles = true,
@@ -470,6 +600,9 @@ Future<PhoneSyncResult?> showPhoneSyncSheet(
         sessionsProvider: sessionsProvider,
         onSelectSession: onSelectSession,
         onNewSession: onNewSession,
+        configProvider: configProvider,
+        configSaver: configSaver,
+        chatHandler: chatHandler,
         maxImages: maxImages,
         allowImages: allowImages,
         allowFiles: allowFiles,
@@ -489,6 +622,10 @@ class PhoneSyncSheet extends StatefulWidget {
   final String Function()? sessionsProvider;
   final void Function(String id)? onSelectSession;
   final VoidCallback? onNewSession;
+  final String Function()? configProvider;
+  final String? Function(Map<String, dynamic> data)? configSaver;
+  final Future<String> Function(List<Map<String, dynamic>> messages)?
+      chatHandler;
   final int maxImages;
   final bool allowImages;
   final bool allowFiles;
@@ -505,6 +642,9 @@ class PhoneSyncSheet extends StatefulWidget {
     this.sessionsProvider,
     this.onSelectSession,
     this.onNewSession,
+    this.configProvider,
+    this.configSaver,
+    this.chatHandler,
     this.maxImages = 9,
     this.allowImages = true,
     this.allowFiles = true,
@@ -526,14 +666,16 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
         sessionsProvider: widget.sessionsProvider,
         onSelectSession: widget.onSelectSession,
         onNewSession: widget.onNewSession,
+        configProvider: widget.configProvider,
+        configSaver: widget.configSaver,
+        chatHandler: widget.chatHandler,
         allowImages: widget.allowImages,
         allowFiles: widget.allowFiles,
         allowText: widget.allowText,
         maxImages: widget.maxImages,
-        onItem: (item) => widget.onItem?.call(item),
-        onDelete: (id, key) => widget.onDelete?.call(id, key),
       );
   final PhoneSyncResult _result = PhoneSyncResult();
+  VoidCallback? _detach;
   String? _url;
   String? _error;
   bool _copied = false;
@@ -550,8 +692,18 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
     super.initState();
     // 弹层打开期间保持屏幕常亮（电脑端等手机扫码时不想息屏）
     Native.keepScreenOn(true);
-    // 把弹层的接收逻辑挂到 server 上（外部注入的 server 也能联动「已收到」预览）
-    _server.attachListeners(onItem: _onItem, onDelete: _onDeleted);
+    // 把弹层的接收逻辑挂到 server 上（外部注入的常驻 server 也能联动「已收到」预览），
+    // 弹层销毁时取消挂载，避免常驻服务累积旧弹层回调。
+    _detach = _server.attachListeners(
+      onItem: (item) {
+        widget.onItem?.call(item);
+        _onItem(item);
+      },
+      onDelete: (id, key) {
+        widget.onDelete?.call(id, key);
+        _onDeleted(id, key);
+      },
+    );
     // 自有 server 或外部注入但尚未启动的 server：都统一走 _start()
     // （外部已启动的只读取状态，不重复 start；弹层关闭时也不 stop 它，所有权归调用方）
     if (widget.server == null || widget.server!.url == null) {
@@ -559,7 +711,16 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
     } else {
       _url = _server.url;
       _activeIp = _server.ip;
+      _beginIpTimer();
     }
+  }
+
+  void _beginIpTimer() {
+    _ipTimer?.cancel();
+    _ipTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      await _server.refreshIps();
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _start() async {
@@ -573,12 +734,8 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
         _error = null;
         _activeIp = _server.ip;
       });
-      // 定期刷新网卡列表（WiFi / 热点切换后地址会变），并更新已收列表
-      _ipTimer?.cancel();
-      _ipTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
-        await _server.refreshIps();
-        if (mounted) setState(() {});
-      });
+      // 定期刷新网卡列表（WiFi / 热点切换后地址会变）
+      _beginIpTimer();
     } catch (e) {
       if (mounted) setState(() => _error = formatSyncError(e));
     } finally {
@@ -598,8 +755,10 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
   @override
   void dispose() {
     _ipTimer?.cancel();
+    _detach?.call();
+    _detach = null;
     Native.keepScreenOn(false);
-    // 自有 server 由弹层负责停止；外部注入的默认不停止（所有权归调用方）
+    // 自有 server 由弹层负责停止；外部注入的（如电脑模式常驻服务）不停止，关闭窗口不断连
     if (widget.server == null) _server.stop();
     super.dispose();
   }
@@ -630,7 +789,9 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
   /// 忙碌动态：「已同步 n 项」实时计数（onItem 已实时应用到电脑端）
   String _doneLabel() {
     if (_received.isEmpty) return '关闭';
-    if (widget.onItem != null) return '完成（已同步 ${_received.length} 项）';
+    if (widget.server != null || widget.onItem != null) {
+      return '关闭（已同步 ${_received.length} 项）';
+    }
     return _result.count > 0 ? '完成并带回' : '关闭';
   }
 
@@ -744,6 +905,15 @@ class _PhoneSyncSheetState extends State<PhoneSyncSheet> {
                     key: const ValueKey('phone-sync-url'),
                     textAlign: TextAlign.center,
                     style: ts(12.5, w: FontWeight.w600, color: Colors.white),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Center(
+                  child: Text(
+                    '关闭此窗口不会断开连接，手机可继续发送内容',
+                    key: const ValueKey('phone-sync-hint'),
+                    textAlign: TextAlign.center,
+                    style: ts(10.5, color: Colors.white38),
                   ),
                 ),
                 // 多网卡：WiFi / 热点 / 有线地址不同，给个切换入口

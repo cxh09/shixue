@@ -40,7 +40,7 @@ void main() {
     expect(inMine('软件设置'), findsNothing);
     // 模型接入入口已补回「我的」页
     expect(inMine('模型接入'), findsOneWidget);
-    expect(inMine('数据备份'), findsOneWidget);
+    expect(inMine('储存空间'), findsOneWidget);
     expect(inMine('设备检测'), findsNothing);
     expect(inMine('关于软件'), findsOneWidget);
 
@@ -76,10 +76,10 @@ void main() {
     await tester.tap(find.text('我的').last);
     await tester.pump(const Duration(milliseconds: 300));
 
-    // 「我的」页提供模型接入入口：显示当前状态，点击进入设置页
+    // 「我的」页提供模型接入入口：不再显示当前状态文案，点击进入设置页
     expect(find.byKey(const ValueKey('model-entry-row')), findsOneWidget);
     expect(find.text('模型接入'), findsOneWidget);
-    expect(find.text('未配置 API'), findsWidgets);
+    expect(find.text('未配置 API'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('model-entry-row')));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 450));

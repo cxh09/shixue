@@ -13,6 +13,7 @@ import 'html_runner.dart';
 import 'md.dart';
 import 'models.dart';
 import 'native.dart';
+import 'plot.dart';
 import 'state.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -203,10 +204,87 @@ class SharePosterCard extends StatelessWidget {
       );
     }
 
+    // 函数图像：与聊天页 AiTextBlock 一致，紧跟在正文/卡片之后一起进入分享长图
+    if (m.plot != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: _StaticPlotCard(
+            key: const ValueKey('share-plot-card'),
+            plot: m.plot!,
+            accent: accent,
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: children,
+    );
+  }
+}
+
+/// 函数图像卡片的静态等价外观（复用聊天页 [PlotView] + 右上角公式角标，
+/// 不挂点击放大手势，随海报一起被 RepaintBoundary 截进导出图）。
+class _StaticPlotCard extends StatelessWidget {
+  final String plot;
+  final Color accent;
+
+  const _StaticPlotCard({
+    Key? key,
+    required this.plot,
+    required this.accent,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = PlotSpec.tryParse(plot);
+    if (spec == null || spec.curves.isEmpty) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: AspectRatio(
+          aspectRatio: PlotView.cardAspect(spec),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: PlotView(plot, accentColor: accent),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 216),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x8C0A0A0C),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: PlotFormula(
+                        spec,
+                        key: const ValueKey('share-plot-formula'),
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -820,9 +898,16 @@ Future<void> showShareImagePreview(
                       text: '来自 拾学 AI',
                     );
                     if (!ctx.mounted) return;
+                    final desktop = isDesktopPlatform(defaultTargetPlatform);
                     setState(() {
                       statusOk = ok;
-                      status = ok ? '' : '当前设备不支持直接分享图片，可先「保存图片」';
+                      if (ok) {
+                        status = desktop ? '图片已复制到剪贴板，可直接粘贴分享' : '';
+                      } else {
+                        status = desktop
+                            ? '分享图片失败，可先「保存图片」'
+                            : '当前设备不支持直接分享图片，可先「保存图片」';
+                      }
                     });
                   }
                 } else {
@@ -836,11 +921,18 @@ Future<void> showShareImagePreview(
                   } else {
                     final ok = await Native.saveImage(bytes, name: stamp);
                     if (!ctx.mounted) return;
+                    final desktop = isDesktopPlatform(defaultTargetPlatform);
                     setState(() {
                       statusOk = ok;
-                      status = ok
-                          ? '已保存到系统相册（Pictures/拾学AI）'
-                          : '保存到相册失败，可尝试「分享图片」发送给自己';
+                      if (ok) {
+                        status = desktop
+                            ? '已保存到 Pictures/拾学AI 文件夹'
+                            : '已保存到系统相册（Pictures/拾学AI）';
+                      } else {
+                        status = desktop
+                            ? '保存图片失败，请重试'
+                            : '保存到相册失败，可尝试「分享图片」发送给自己';
+                      }
                     });
                   }
                 }

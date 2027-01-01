@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shixue_ai/lan_share.dart';
 import 'package:shixue_ai/phone_sync_html.dart';
 import 'package:shixue_ai/phone_sync_io.dart';
+import 'package:shixue_ai/state.dart';
+import 'package:shixue_ai/store.dart';
 
 
 Future<HttpClientResponse> _getWithToken(
@@ -245,7 +247,7 @@ void main() {
     expect(i1.deleteKey, isNot(i2.deleteKey));
   });
 
-  test('H5 页面：移动端答疑布局（对话/输入/新对话/会话切换），无上传页专属卡片', () {
+  test('H5 页面：直接传输页（文字/图片/文档发送即同步），无对话与配置入口', () {
     final html = buildPhoneSyncHtml('tok123', 'SCAN WEB', maxImages: 9);
     expect(html, contains("const BASE = '/api';"));
     expect(html, contains('const MAX_IMAGES = 9;'));
@@ -257,36 +259,32 @@ void main() {
     expect(html, isNot(contains('__ALLOW_IMAGES__')));
     expect(html, isNot(contains('__ALLOW_FILES__')));
     expect(html, isNot(contains('__ALLOW_TEXT__')));
-    // 保留移动端答疑的四个部分：对话区、输入框、新对话、会话切换
-    expect(html, contains('id="conv"'));
+    // 直接传输页：输入框 + 添加菜单 + 已同步列表
+    expect(html, contains('id="sentList"'));
     expect(html, contains('id="composer"'));
     expect(html, contains('id="textInput"'));
-    expect(html, contains('id="btnNew"'));
-    expect(html, contains('id="btnMenu"'));
-    expect(html, contains('id="sessionList"'));
-    // 上传能力收敛到输入框「+」菜单
     expect(html, contains('id="btnAdd"'));
     expect(html, contains('id="btnCamera"'));
     expect(html, contains('id="btnGallery"'));
     expect(html, contains('id="btnFile"'));
-    // 接口：hello / conversation / sessions / session / upload
-    expect(html, contains("api('/hello')"));
+    expect(html, contains('id="btnText"'));
+    // 接口：hello / upload，token 放请求头
+    expect(html, contains("api('/hello'"));
+    expect(html, contains("api('/upload'"));
     expect(html, contains('const TOKEN = (location.hash'));
     expect(html, contains('x-sync-token'));
-    expect(html, contains("api('/conversation')"));
-    expect(html, contains("api('/sessions')"));
-    expect(html, contains("api('/session'"));
-    expect(html, contains("fetch(BASE + '/upload'"));
-    // 不再出现上传页专属区块与旧功能名
+    // 不再包含本地对话、会话切换、API 配置与待发送确认
+    expect(html, isNot(contains('STORE_KEY')));
+    expect(html, isNot(contains('localStorage')));
+    expect(html, isNot(contains('pendingBar')));
+    expect(html, isNot(contains("'/chat'")));
+    expect(html, isNot(contains('id="btnMenu"')));
+    expect(html, isNot(contains('id="btnNew"')));
+    expect(html, isNot(contains('id="sessionList"')));
+    expect(html, isNot(contains('id="btnApiConfig"')));
+    expect(html, isNot(contains('configMask')));
     expect(html, isNot(contains('queueCard')));
     expect(html, isNot(contains('sentCard')));
-    expect(html, isNot(contains('btnSendQueue')));
-    expect(html, isNot(contains('btnRefresh')));
-    expect(html, isNot(contains('上传内容')));
-    expect(html, isNot(contains('待发送')));
-    expect(html, isNot(contains('电脑已收到')));
-    expect(html, isNot(contains('打字同步到电脑')));
-    expect(html, isNot(contains('手机同步')));
     expect(html, contains('拾学 AI · 手机联动'));
   });
 
@@ -448,6 +446,26 @@ void main() {
     expect(formatSyncError('x: SocketException: Connection refused'), contains('同一 WiFi'));
   });
 
+  test('电脑模式默认开启常驻服务：开启即启动，关闭电脑模式才停止', () async {
+    await AppStore.clearData();
+    final app = AppState();
+    addTearDown(app.dispose);
+    await app.init();
+    final fake = TestPhoneSyncServer();
+    addTearDown(fake.stop);
+    app.debugPhoneSyncServerFactory = () => fake;
+
+    app.setPcMode(true);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(fake.started, isTrue);
+    expect(app.phoneSyncActive, isTrue);
+
+    app.setPcMode(false);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(fake.started, isFalse);
+    expect(app.phoneSyncActive, isFalse);
+  });
+
   groupSheetTests();
 }
 
@@ -473,7 +491,6 @@ void groupSheetTests() {
                   ctx,
                   title: '手机联动',
                   closeOnFirst: false,
-                  onItem: received.add,
                   server: server,
                 ),
                 child: const Text('open'),
@@ -524,6 +541,8 @@ void groupSheetTests() {
       await tester.tap(find.byKey(const ValueKey('phone-sync-done')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('open'), findsOneWidget);
+      // 外部常驻服务：关闭弹层窗口不会停止服务，手机连接不断开
+      expect(server.started, isTrue);
     });
 
     testWidgets('单图模式：收到图即自动关闭弹层并返回结果', (tester) async {

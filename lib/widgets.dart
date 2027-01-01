@@ -342,9 +342,92 @@ class TopGlassVeil extends StatelessWidget {
           tint: C.dark ? C.fill : C.card,
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          opacity: 0.62,
-          blur: 22,
-          steps: 8,
+          opacity: 0.55,
+          blur: 3,
+          steps: 6,
+          opaque: false,
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶部悬浮胶囊栏几何：胶囊距状态栏安全区下沿 10 + 4 = 14，
+/// 占位高度按底栏镜像为 64 + 10 = 74（胶囊 56 + 上下各 4 + 底部 10 间距）。
+const double kTabTopBarCapsuleTop = 14;
+const double kTabTopBarHeight = 74;
+
+/// 四个主 Tab 统一的顶部栏：与答疑（对话）页同款的悬浮毛玻璃胶囊。
+/// - 毛玻璃区域仅限胶囊本体，不再铺满整条顶栏（状态栏、胶囊四周保持页面底色/内容，
+///   不做任何遮罩或模糊）；
+/// - 胶囊是顶部专用 `GlassCapsule`：左右 24 边距、高 56、圆角 28、实色磨砂底
+///   （不透明，Android WebView 无法参与 BackdropFilter，半透明会透出网页白底）
+///   + 深色细描边 + GlassHalo；
+/// - 内部固定「左按钮 + 居中标题 + 右按钮」，标题不拦截手势。
+/// 竖直方向只需占用 [kTabTopBarHeight]，水平方向自动跟随安全区与宽屏限宽。
+class TabTopBar extends StatelessWidget {
+  final String title;
+  final Widget? leading;
+  final Widget? trailing;
+
+  /// 可选：给内部 GlassCapsule 挂测试或定位 key（答疑页沿用旧 key）。
+  final Key? capsuleKey;
+
+  const TabTopBar({
+    Key? key,
+    required this.title,
+    this.leading,
+    this.trailing,
+    this.capsuleKey,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: kTabTopBarHeight,
+      child: MaxWidthFrame(
+        maxWidth: kSheetMaxWidth,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: kTabTopBarCapsuleTop),
+            child: GlassCapsule(
+              key: capsuleKey,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      children: [
+                        if (leading != null) leading!,
+                        const Spacer(),
+                        if (trailing != null) trailing!,
+                      ],
+                    ),
+                  ),
+                  IgnorePointer(
+                    child: FractionallySizedBox(
+                      widthFactor: 0.56,
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: ts(
+                          18,
+                          w: FontWeight.w700,
+                          color: C.strong,
+                          h: 1.2,
+                          ls: 0.2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -2319,17 +2402,22 @@ class _PlotChart extends StatelessWidget {
     return ColoredBox(
       key: const ValueKey('plot-canvas'),
       color: bg,
-      child: CustomPaint(
-        painter: PlotPainter(
-          spec: spec,
-          accent: accent,
-          xmin: xmin,
-          xmax: xmax,
-          ymin: ymin,
-          ymax: ymax,
-          fullscreen: fullscreen,
+      // 函数图像单独成层：Impeller 无光栅缓存，滚动时整棵绘制列表逐帧重放；
+      // RepaintBoundary 让这块静态图像只在内容/视口变化时重绘，
+      // 不会每帧重新采样求值（220~420 次 math_expressions 求值 + 刻度 TextPainter.layout）。
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: PlotPainter(
+            spec: spec,
+            accent: accent,
+            xmin: xmin,
+            xmax: xmax,
+            ymin: ymin,
+            ymax: ymax,
+            fullscreen: fullscreen,
+          ),
+          child: const SizedBox.expand(),
         ),
-        child: const SizedBox.expand(),
       ),
     );
   }
@@ -2352,6 +2440,42 @@ class PlotPainter extends CustomPainter {
     required this.ymax,
     required this.fullscreen,
   });
+
+  /// 采样求值缓存：滚动时 Impeller 会反复重放绘制指令、paint 被重复调用，
+  /// 而 220~420 次 math_expressions 解释求值是纯 CPU 开销。
+  /// 同一曲线在同一采样范围与步数下结果恒定，缓存命中的帧直接复用（含断点）。
+  static String? _plotCacheKey;
+  static List<List<double?>>? _plotCacheVals;
+
+  static List<List<double?>> _sampleCurves(
+    PlotSpec spec,
+    double vxmin,
+    double vxmax,
+    int steps,
+    double yLimit,
+  ) {
+    final key = '${spec.hashCode}|$vxmin|$vxmax|$steps|$yLimit';
+    if (key == _plotCacheKey && _plotCacheVals != null) {
+      return _plotCacheVals!;
+    }
+    final out = <List<double?>>[];
+    for (final curve in spec.curves) {
+      final vals = <double?>[];
+      if (!curve.valid) {
+        out.add(vals);
+        continue;
+      }
+      for (var i = 0; i <= steps; i++) {
+        final x = vxmin + (vxmax - vxmin) * i / steps;
+        final y = curve.eval(x);
+        vals.add(y == null || y.abs() > yLimit ? null : y);
+      }
+      out.add(vals);
+    }
+    _plotCacheKey = key;
+    _plotCacheVals = out;
+    return out;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2434,6 +2558,8 @@ class PlotPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
+    // 采样求值走缓存：同一视口/步数下滚动重放 paint 时不再重复解释求值
+    final sampled = _sampleCurves(spec, vxmin, vxmax, steps, yLimit);
     for (var ci = 0; ci < spec.curves.length; ci++) {
       final curve = spec.curves[ci];
       if (!curve.valid) continue;
@@ -2441,10 +2567,10 @@ class PlotPainter extends CustomPainter {
       final path = Path();
       var started = false;
       double? prevY;
-      for (var i = 0; i <= steps; i++) {
-        final x = vxmin + (vxmax - vxmin) * i / steps;
-        final y = curve.eval(x);
-        if (y == null || y.abs() > yLimit) {
+      final vals = ci < sampled.length ? sampled[ci] : const <double?>[];
+      for (var i = 0; i < vals.length; i++) {
+        final y = vals[i];
+        if (y == null) {
           started = false;
           prevY = null;
           continue;
@@ -2454,7 +2580,7 @@ class PlotPainter extends CustomPainter {
         }
         // 超出画布的 y 坐标夹紧，避免极端数值产生超大路径坐标
         final dy = py(y).clamp(-2 * h, 3 * h).toDouble();
-        final dx = px(x);
+        final dx = px(vxmin + (vxmax - vxmin) * i / steps);
         if (!started) {
           path.moveTo(dx, dy);
           started = true;
@@ -3023,16 +3149,23 @@ class GlassVeil extends StatelessWidget {
   /// 可选圆角（用于包裹悬浮胶囊时）
   final BorderRadius? borderRadius;
 
+  /// 顶部栏专用：近乎不透明的底色遮罩。
+  /// Android WebView 等平台视图无法参与 Flutter 的 BackdropFilter 模糊采样，
+  /// 若保持通透会在标题栏后透出刺眼的白色卡片块；改用主题底色几乎完全遮住，
+  /// 仅在最下沿柔和渐隐，避免 WebView 透出导致的「假毛玻璃」违和感。
+  final bool opaque;
+
   const GlassVeil({
     Key? key,
     required this.tint,
     this.begin = Alignment.topCenter,
     this.end = Alignment.bottomCenter,
-    this.opacity = 0.72,
-    this.blur = 18,
+    this.opacity = 0.28,
+    this.blur = 8,
     this.stops = const [0.0, 0.58, 1.0],
     this.steps = 6,
     this.borderRadius,
+    this.opaque = false,
   }) : super(key: key);
 
   @override
@@ -3041,48 +3174,113 @@ class GlassVeil extends StatelessWidget {
         begin == Alignment.topCenter ||
         begin == Alignment.topLeft ||
         begin == Alignment.topRight;
-    final n = steps.clamp(2, 12);
+    // 性能优化：不再切成多段 BackdropFilter 逐段模糊（原实现每处 6 层离屏合成），
+    // 改为「单层模糊 + 渐变染色」；性能模式下完全跳过高斯模糊，只保留渐变遮罩。
+    final strong = opaque
+        ? opacity.clamp(0.0, 1.0)
+        : (opacity * (C.perfMode ? 1.25 : 1.0)).clamp(0.0, 1.0);
+    final mid = opaque
+        ? (opacity * 0.9).clamp(0.0, 1.0)
+        : (opacity * 0.32).clamp(0.0, 1.0);
+    final veil = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: strongAtTop ? Alignment.topCenter : Alignment.bottomCenter,
+          end: strongAtTop ? Alignment.bottomCenter : Alignment.topCenter,
+          stops: opaque ? const [0.0, 0.82, 1.0] : const [0.0, 0.62, 1.0],
+          colors: [
+            tint.withOpacity(strong),
+            tint.withOpacity(mid),
+            tint.withOpacity(0),
+          ],
+        ),
+      ),
+    );
+    // 滚动时保留真模糊，但把核宽收敛到 1~3.5：Impeller 离屏高斯代价随核宽
+    // 线性增长，3.5 在 440dpi 下仍有清晰磨砂感，却比原来的 22 便宜一个量级；
+    // blur <= 0 表示该遮罩只做渐变染色，由同区域唯一的模糊层负责。
+    final doBlur = !C.perfMode && blur > 0;
     return RepaintBoundary(
       child: ClipRRect(
         borderRadius: borderRadius ?? BorderRadius.zero,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final h = box.maxHeight;
-            if (h <= 0) return const SizedBox.shrink();
-            return Stack(
-              children: [
-                for (var i = 0; i < n; i++) ...[
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: i * h / n,
-                    bottom: (n - 1 - i) * h / n,
-                    child: Builder(
-                      builder: (_) {
-                        final p = (i + 0.5) / n;
-                        final d = strongAtTop ? p : 1 - p;
-                        final k = math.pow(1 - d, 1.3).toDouble();
-                        return ClipRect(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(
-                              sigmaX: blur * k,
-                              sigmaY: blur * k,
-                            ),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: tint.withOpacity(opacity * k),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
-        ),
+        child: doBlur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: blur.clamp(1.0, 3.5),
+                  sigmaY: blur.clamp(1.0, 3.5),
+                ),
+                child: veil,
+              )
+            : veil,
+      ),
+    );
+  }
+}
+
+/// 按需高斯模糊：性能模式（C.perfMode）开启时直接返回子节点，
+/// 跳过 BackdropFilter 离屏模糊；sigma 收敛到 1~3.5 以控制滚动时的 GPU 开销。
+class GlassBlur extends StatelessWidget {
+  final double sigma;
+  final Widget child;
+  const GlassBlur({Key? key, this.sigma = 3, required this.child})
+    : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    if (C.perfMode || sigma <= 0) return child;
+    final s = sigma.clamp(1.0, 3.5);
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: s, sigmaY: s),
+      child: child,
+    );
+  }
+}
+
+/// 悬浮毛玻璃胶囊底色：底部 Tab 栏与输入框共用同一套半透明磨砂底色，
+/// 性能模式下提高不透明度以补偿跳过的 BackdropFilter。
+Color glassCapsuleFill() => C.dark
+    ? (C.perfMode ? const Color(0xE61D1E23) : const Color(0xA81D1E23))
+    : (C.perfMode ? const Color(0xF0FFFFFF) : const Color(0xC6FFFFFF));
+
+/// 顶部胶囊专用实色磨砂底：Android WebView 等平台视图无法参与
+/// Flutter 的 BackdropFilter 模糊，半透明底会把底下滚过的网页白底直接透出来，
+/// 因此顶部胶囊改为不透明实色底（配合描边与光晕保持磨砂胶囊观感）。
+Color glassTopCapsuleFill() =>
+    C.dark ? const Color(0xFF1D1E23) : const Color(0xFFFFFFFF);
+
+/// 顶部悬浮毛玻璃胶囊（高 56、圆角 28、左右 24 边距）：
+/// 实色磨砂底 + 深色主题细描边 + 外侧 GlassHalo 淡染色。
+/// 毛玻璃仅作用于胶囊本身，胶囊之外不铺任何玻璃遮罩。
+class GlassCapsule extends StatelessWidget {
+  final Widget child;
+  final double height;
+
+  const GlassCapsule({Key? key, required this.child, this.height = 56})
+    : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GlassHalo(tint: C.dark ? C.fill : C.card, fromBottom: true),
+          ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: Container(
+              height: height,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: glassTopCapsuleFill(),
+                borderRadius: BorderRadius.circular(28),
+                border: C.dark ? Border.all(color: C.line) : null,
+              ),
+              child: child,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -3097,6 +3295,10 @@ class GlassHalo extends StatelessWidget {
   final double spreadTop;
   final int steps;
 
+  /// 镜像渐变方向：默认自上（透明）向下（染色）包裹底部胶囊，
+  /// 顶部胶囊传 true 改为自下（透明）向上（染色）。
+  final bool fromBottom;
+
   const GlassHalo({
     Key? key,
     required this.tint,
@@ -3104,37 +3306,33 @@ class GlassHalo extends StatelessWidget {
     this.spread = 9,
     this.spreadTop = 4,
     this.steps = 3,
+    this.fromBottom = false,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    final layers = <Widget>[];
-    for (var i = 0; i < steps; i++) {
-      final t = (i + 1) / steps; // 外 → 内
-      final pad = spread * (1 - t);
-      final padTop = spreadTop * (1 - t);
-      final blur = 3.0 + 13.0 * t;
-      final alpha = 0.06 + 0.10 * t;
-      layers.add(
-        Positioned(
-          left: -pad,
-          right: -pad,
-          top: -padTop,
-          bottom: -pad,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius + pad),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: tint.withOpacity(alpha)),
-              ),
+    // 外圈光晕改为纯渐变染色：原来这里再叠一层全宽 BackdropFilter(5)，
+    // 与胶囊自身的模糊重叠，滚动时每帧多做一次全宽离屏高斯模糊。
+    // 保留同心圆角 + 淡染色，观感接近而不再消耗 GPU。
+    if (C.perfMode) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius + spread * 0.35),
+            gradient: LinearGradient(
+              begin: fromBottom ? Alignment.bottomCenter : Alignment.topCenter,
+              end: fromBottom ? Alignment.topCenter : Alignment.bottomCenter,
+              stops: const [0.0, 0.35, 1.0],
+              colors: [
+                tint.withOpacity(0.0),
+                tint.withOpacity(0.055),
+                tint.withOpacity(0.055),
+              ],
             ),
           ),
         ),
-      );
-    }
-    return IgnorePointer(
-      child: RepaintBoundary(child: Stack(children: layers)),
+      ),
     );
   }
 }
@@ -3155,4 +3353,20 @@ class BottomBarSpace extends InheritedWidget {
 
   @override
   bool updateShouldNotify(BottomBarSpace old) => old.inset != inset;
+}
+
+/// 当前底部 Tab 栏的实时可见高度（随键盘 / 内置 IME / 加号面板收起动画连续变化）。
+/// 答疑页的消息列表与底部悬浮输入区据此定位：输入区贴在底栏上方、键盘弹出时
+/// 随底栏一起下移贴到键盘顶；列表内容则可以穿透到底栏和输入区背后被毛玻璃模糊。
+class TabBarInset extends InheritedWidget {
+  final double inset;
+
+  const TabBarInset({Key? key, required this.inset, required Widget child})
+    : super(key: key, child: child);
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TabBarInset>()?.inset ?? 0;
+
+  @override
+  bool updateShouldNotify(TabBarInset old) => old.inset != inset;
 }

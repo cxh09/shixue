@@ -66,6 +66,7 @@ void main() {
     expect(find.text('应用'), findsOneWidget);
     expect(find.text('整卷批改'), findsOneWidget);
     expect(find.textContaining('演示收藏'), findsWidgets);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('窄屏浅色主题：提问卡片四个长选项不溢出', (tester) async {
@@ -184,6 +185,7 @@ void main() {
     // 只有占位没有正文：消息被移除，不留下「正在思考…」
     expect(app.ask.messages.last.role, 'user');
     expect(app.ask.messages.last.text, '问题');
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('工具调用阶段：显示加载占位、隐藏已完成操作栏', (tester) async {

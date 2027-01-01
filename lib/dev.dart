@@ -373,6 +373,103 @@ class DevSheet extends StatelessWidget {
                 child: Divider1(),
               ),
               ListRow(
+                key: const ValueKey('dev-force-landscape-row'),
+                icon: LucideIcons.rotateCw,
+                title: '强制横屏',
+                value: app.settings.forceLandscape ? '已开启' : '已关闭',
+                valueColor: app.settings.forceLandscape
+                    ? app.accent.soft
+                    : null,
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                ripple: true,
+                onTap: () async {
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '强制横屏',
+                    subtitle:
+                        '开启后强制横屏运行（词典笔等设备建议开启）；默认关闭跟随系统传感器自动旋转（设置会保留）',
+                    options: const [
+                      MapEntry('关闭（自动旋转，默认）', 'off'),
+                      MapEntry('开启（强制横屏）', 'on'),
+                    ],
+                    value: app.settings.forceLandscape ? 'on' : 'off',
+                  );
+                  if (v != null) app.setForceLandscape(v == 'on');
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              ListRow(
+                key: const ValueKey('dev-force-portrait-row'),
+                icon: LucideIcons.rotateCcw,
+                title: '强制竖屏',
+                value: app.settings.forcePortrait ? '已开启' : '已关闭',
+                valueColor: app.settings.forcePortrait
+                    ? app.accent.soft
+                    : null,
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                ripple: true,
+                onTap: () async {
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '强制竖屏',
+                    subtitle:
+                        '开启后强制竖屏运行（手机端布局）；与强制横屏互斥，开启任一项会自动关闭另一项；关闭后跟随系统传感器自动旋转（设置会保留）',
+                    options: const [
+                      MapEntry('关闭（自动旋转，默认）', 'off'),
+                      MapEntry('开启（强制竖屏）', 'on'),
+                    ],
+                    value: app.settings.forcePortrait ? 'on' : 'off',
+                  );
+                  if (v != null) app.setForcePortrait(v == 'on');
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              ListRow(
+                key: const ValueKey('dev-perf-mode-row'),
+                icon: LucideIcons.zap,
+                title: '性能模式',
+                value: app.settings.perfMode ? '已开启' : '已关闭',
+                valueColor: app.settings.perfMode ? app.accent.soft : null,
+                trailing: LucideIcons.chevronsUpDown,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                ripple: true,
+                onTap: () async {
+                  final v = await showChoiceSheet(
+                    context,
+                    title: '性能模式',
+                    subtitle:
+                        '开启后关闭毛玻璃高斯模糊等重特效（顶栏 / 底栏 / 胶囊改用纯渐变半透明遮罩），显著降低每帧离屏合成开销，适合词典笔等低性能设备；关闭后恢复单层渐变毛玻璃（设置会保留）',
+                    options: const [
+                      MapEntry('关闭（毛玻璃）', 'off'),
+                      MapEntry('开启（高性能）', 'on'),
+                    ],
+                    value: app.settings.perfMode ? 'on' : 'off',
+                  );
+                  if (v != null) app.setPerfMode(v == 'on');
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Divider1(),
+              ),
+              ListRow(
                 key: const ValueKey('dev-perf-row'),
                 icon: LucideIcons.gauge,
                 title: '性能监控浮窗',
@@ -1135,7 +1232,7 @@ class _DevFpsOverlayState extends State<DevFpsOverlay> {
   static Offset? _lastPos;
 
   int _frames = 0;
-  Duration? _last;
+  int _lastTickMs = 0;
   double _fps = 0;
 
   /// FPS 累计统计：平均值与最低值（low），从浮窗打开起累计
@@ -1160,9 +1257,9 @@ class _DevFpsOverlayState extends State<DevFpsOverlay> {
   void initState() {
     super.initState();
     _pos = _lastPos;
-    // 只登记「下一帧」的一次性回调：回调内再登记下一帧，
-    // 保证同一时刻只有一个待执行回调，避免回调数逐帧翻倍占满主线程。
-    SchedulerBinding.instance.scheduleFrameCallback(_onFrame);
+    // 用 addTimingsCallback 统计每秒帧数，而不是自己 scheduleFrameCallback 每帧
+    // 登记下一帧：后者会让浮窗在空闲时也持续唤醒帧管线，等于测 FPS 的工具自己
+    // 拖着 FPS（120Hz 下额外一帧约 1ms）。
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     WidgetsBinding.instance.addPostFrameCallback((_) => _tick());
@@ -1173,31 +1270,28 @@ class _DevFpsOverlayState extends State<DevFpsOverlay> {
       _uiSum += t.buildDuration.inMicroseconds / 1000.0;
       _rasterSum += t.rasterDuration.inMicroseconds / 1000.0;
       _timingCount++;
+      _frames++;
     }
-  }
-
-  void _onFrame(Duration ts) {
-    // 卸载后不再续接回调链
-    if (!mounted) return;
-    _frames++;
-    _last ??= ts;
-    final elapsedMs = ts.inMilliseconds - _last!.inMilliseconds;
-    if (elapsedMs >= 1000) {
-      final fps = _frames * 1000.0 / elapsedMs;
-      _frames = 0;
-      _last = ts;
-      _fpsSum += fps;
-      _fpsSamples++;
-      if (_fpsSamples == 1 || fps < _fpsLow) _fpsLow = fps;
-      if (_fps != fps) setState(() => _fps = fps);
-    }
-    SchedulerBinding.instance.scheduleFrameCallback(_onFrame);
   }
 
   void _tick() {
     if (!mounted) return;
     final ui = _timingCount > 0 ? _uiSum / _timingCount : _uiMs;
     final raster = _timingCount > 0 ? _rasterSum / _timingCount : _rasterMs;
+    // 用 1 秒窗口内的帧数算 FPS（addTimingsCallback 累计的 _frames）
+    final now = DateTime.now();
+    final elapsedMs = _lastTickMs == 0
+        ? 1000.0
+        : (now.millisecondsSinceEpoch - _lastTickMs).toDouble();
+    _lastTickMs = now.millisecondsSinceEpoch;
+    if (_frames > 0 && elapsedMs > 0) {
+      final fps = _frames * 1000.0 / elapsedMs;
+      _frames = 0;
+      _fps = fps;
+      _fpsSum += fps;
+      _fpsSamples++;
+      if (_fpsSamples == 1 || fps < _fpsLow) _fpsLow = fps;
+    }
     _uiSum = 0;
     _rasterSum = 0;
     _timingCount = 0;

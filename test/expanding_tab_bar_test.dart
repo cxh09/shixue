@@ -56,7 +56,7 @@ void main() {
     app.dispose();
   });
 
-  testWidgets('底栏样式：有底部间距、无阴影、选中槽位更宽且切换有过渡动画',
+  testWidgets('底栏样式：有底部间距、无阴影、四个槽位固定等宽且切换不重排',
       (tester) async {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2.0;
@@ -80,25 +80,35 @@ void main() {
         (d.decoration as BoxDecoration).boxShadow!.isNotEmpty);
     expect(shadows, isEmpty, reason: '底栏不应有阴影');
 
-    // 槽位宽度：选中 0.36，未选中各 (1-0.36)/3 ≈ 0.2133
-    List<double> slotWidths() => List.generate(
-        4, (i) => tester.getRect(find.byKey(ValueKey('tab-slot-$i'))).width);
+    // 槽位宽度：四个槽位固定等宽（不再随选中态伸缩重排）
+    final slotRect = (int i) => tester.getRect(find.byKey(ValueKey('tab-slot-$i')));
+    final first = List.generate(4, (i) => slotRect(i));
+    for (var i = 1; i < 4; i++) {
+      expect(first[i].width, closeTo(first[0].width, 0.5),
+          reason: '四个 tab 槽位应等宽');
+      expect(first[i].left, closeTo(first[i - 1].right, 0.5),
+          reason: '槽位应首尾相接、无重叠');
+    }
 
-    final widths = slotWidths()..sort();
-    expect(widths, hasLength(4));
-    expect(widths.first, closeTo(widths.last * (1 - 0.36) / 3 / 0.36, 1.0),
-        reason: '三个未选中槽位等宽且明显小于选中槽位');
-    expect(widths.where((w) => w > widths.first + 1), hasLength(1),
-        reason: '只有一个选中的宽槽位');
-
-    // 切换有过渡动画：点击后（动画启动帧 → 60ms 处）槽位宽度处于中间值
+    // 往右切换：槽位位置/宽度全程不变，选中椭圆单向滑到目标槽位
+    final pill = find.byKey(const ValueKey('tab-active-pill'));
     await tester.tap(tabLabel('应用'), warnIfMissed: false);
-    await tester.pump(); // 触发重建并启动隐式动画
-    await tester.pump(const Duration(milliseconds: 60));
-    final mid = slotWidths()..sort();
-    final hasMidTransition =
-        mid.any((w) => w > widths.first + 1 && w < widths.last - 1);
-    expect(hasMidTransition, isTrue, reason: '槽位宽度变化应有中间过渡帧');
+    await tester.pump();
+    var prevLeft = tester.getRect(pill).left;
+    for (var f = 0; f < 24; f++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final left = tester.getRect(pill).left;
+      expect(left, greaterThanOrEqualTo(prevLeft - 0.01),
+          reason: '往右切换时选中椭圆不应出现反向回弹帧');
+      prevLeft = left;
+      for (var i = 0; i < 4; i++) {
+        final r = slotRect(i);
+        expect(r.left, closeTo(first[i].left, 0.01),
+            reason: '切换过程中槽位不应挤动');
+      }
+    }
+    expect(prevLeft, closeTo(first[2].left, 0.5),
+        reason: '选中椭圆应停在目标槽位');
 
     app.dispose();
   });

@@ -268,8 +268,10 @@ void main() {
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
 
-    // 找面板投影（面板 DecoratedBox 的 boxShadow 第一色透明度）
-    double? shadowAlpha() {
+    // 找面板投影：实现为「常量阴影（50% 黑）+ Opacity 随进度淡入」，
+    // 阴影本身不再随进度重建（避免拖动时每帧重绘 50px 高斯模糊），
+    // 因此这里断言 Opacity 的 alpha 跟随打开进度变化。
+    ({double? opacity, double? shadowAlpha}) shadowState() {
       final finder = find.byWidgetPredicate(
         (w) =>
             w is DecoratedBox &&
@@ -278,10 +280,15 @@ void main() {
             (w.decoration as BoxDecoration).boxShadow!.isNotEmpty &&
             (w.decoration as BoxDecoration).boxShadow!.first.blurRadius == 50,
       );
-      if (finder.evaluate().isEmpty) return null;
+      if (finder.evaluate().isEmpty) return (opacity: null, shadowAlpha: null);
       final d = tester.widget<DecoratedBox>(finder.first).decoration
           as BoxDecoration;
-      return d.boxShadow!.first.color.a;
+      final shadowAlpha = d.boxShadow!.first.color.a;
+      // 向上找包裹阴影的 Opacity
+      double? opacity;
+      Opacity? op = tester.element(finder.first).findAncestorWidgetOfExactType<Opacity>();
+      if (op != null) opacity = op.opacity;
+      return (opacity: opacity, shadowAlpha: shadowAlpha);
     }
 
     // 刚开始打开：阴影很浅（< 0.5）
@@ -289,24 +296,27 @@ void main() {
     app.touch();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
-    final early = shadowAlpha();
-    expect(early, isNotNull, reason: '打开中应有面板投影');
-    expect(early!, lessThan(0.5), reason: '刚拉开时阴影应浅于全开');
+    final early = shadowState();
+    expect(early.shadowAlpha, isNotNull, reason: '打开中应有面板投影');
+    expect(early.shadowAlpha, closeTo(0.5, 0.01), reason: '阴影本体为常量 50% 黑');
+    final earlyOp = early.opacity;
+    expect(earlyOp, isNotNull, reason: '阴影应包在 Opacity 里随进度淡入');
+    expect(earlyOp!, lessThan(0.9), reason: '刚拉开时阴影应浅于全开');
 
-    // 全开：阴影最深 50% 黑
+    // 全开：阴影最深（Opacity = 1）
     await tester.pump(const Duration(milliseconds: 700));
-    final full = shadowAlpha();
-    expect(full, closeTo(0.5, 0.01), reason: '全开时阴影最深');
+    final full = shadowState();
+    expect(full.opacity, closeTo(1.0, 0.01), reason: '全开时阴影最深');
 
     // 拖动/关闭中段：阴影随进度变浅但不为 0（关闭时长 280ms，取 100ms 处）
     app.drawerOpen = false;
     app.touch();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    final mid = shadowAlpha();
-    expect(mid, isNotNull);
-    expect(mid!, greaterThan(0.03), reason: '关闭中段阴影仍存在');
-    expect(mid, lessThan(0.5), reason: '关闭中段阴影比全开浅');
+    final mid = shadowState();
+    expect(mid.opacity, isNotNull);
+    expect(mid.opacity!, greaterThan(0.03), reason: '关闭中段阴影仍存在');
+    expect(mid.opacity, lessThan(0.99), reason: '关闭中段阴影比全开浅');
     app.dispose();
   });
 }

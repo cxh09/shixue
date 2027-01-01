@@ -81,9 +81,35 @@ class MainActivity : FlutterActivity() {
     /* ---------- AI 回复期间的前台保活 ---------- */
     private var generating = false
 
+    /* ---------- 备份蓝牙互传 ---------- */
+    private var backupBt: BackupBluetooth? = null
+
+    /* ---------- 进程被杀后恢复的 SAF 导出 / 导入 ---------- */
+    private var restoreExportUri: String? = null
+    private var restoreImportUri: String? = null
+    private var restoreDocUri: String? = null
+    private var pendingRestoreExport = false
+    private var pendingRestoreImport = false
+    private var pendingRestoreDoc = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // 不锁定方向：系统随传感器自由旋转，Flutter 侧按当前横竖屏切换 UI
         super.onCreate(savedInstanceState)
+        // 系统文件选择器返回时若 Activity 被重建，恢复上次待处理的 URI
+        // （MethodChannel.Result 已随旧引擎失效，由 Dart 侧在对话关闭时重新调用）
+        savedInstanceState?.let { b ->
+            if (b.containsKey("sx_restore_kind")) {
+                val kind = b.getString("sx_restore_kind") ?: ""
+                val uri = b.getString("sx_restore_uri") ?: ""
+                if (uri.isNotEmpty()) {
+                    when (kind) {
+                        "export" -> { restoreExportUri = uri; pendingRestoreExport = true }
+                        "import" -> { restoreImportUri = uri; pendingRestoreImport = true }
+                        "doc" -> { restoreDocUri = uri; pendingRestoreDoc = true }
+                    }
+                }
+            }
+        }
         // 等价于新版模板的 enableEdgeToEdge()：用 WindowInsetsController 声明式接管系统栏
         // （窗口获得 APPEARANCE_CONTROLLED），并把对比度遮罩关掉。
         // 否则小米系 ROM 会在状态栏上强制压约 26% 黑色遮罩，浅色模式表现为灰底。
@@ -102,6 +128,8 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         channel = ch
+        val bt = BackupBluetooth(this)
+        backupBt = bt
         ch.setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
@@ -165,6 +193,22 @@ class MainActivity : FlutterActivity() {
                         call.argument<String>("name") ?: "share.png",
                         result
                     )
+                    "btInfo" -> result.success(bt.info())
+                    "btEnsurePermission" -> bt.ensurePermission(result)
+                    "btOpenSettings" -> result.success(bt.openSettings())
+                    "btSend" -> bt.send(
+                        call.argument<String>("address") ?: "",
+                        call.argument<String>("content") ?: "",
+                        result
+                    )
+                    "btReceiveStart" -> bt.receiveStart(result)
+                    "btPoll" -> result.success(bt.poll())
+                    "btTakeReceived" -> result.success(bt.takeReceived())
+                    "btCancel" -> {
+                        bt.cancel()
+                        result.success(true)
+                    }
+                    "restoreFilePicker" -> result.success(consumeRestore())
                     else -> result.notImplemented()
                 }
             } catch (e: Throwable) {
@@ -207,6 +251,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (backupBt?.onPermissionResult(requestCode, grantResults) == true) return
         if (requestCode == REQ_CAMERA_PERM) {
             val r = pendingCameraPermResult
             pendingCameraPermResult = null
@@ -542,10 +587,20 @@ class MainActivity : FlutterActivity() {
 
     /* ======================= 导出 / 导入 ======================= */
 
+    /**
+     * 发起系统文件选择器。若上一次调用因 Activity 重建而遗留（pending 对象属于旧引擎、
+     * 其 Result 已失效），先清掉再发起，避免「上一个导出尚未完成」永久卡死。
+     */
+    /**
+     * 发起系统文件选择器。若上一次调用因 Activity 重建而遗留（pending 对象属于旧引擎、
+     * 其 Result 已失效），先明确结束旧调用再发起，避免「上一个导出尚未完成」永久卡死。
+     */
     private fun handleExport(name: String, content: String, result: MethodChannel.Result) {
         if (pendingExportResult != null) {
-            result.error("export", "上一个导出尚未完成", null)
-            return
+            val old = pendingExportResult
+            pendingExportResult = null
+            pendingExportContent = null
+            old?.error("export", "导出已中断，请重试", null)
         }
         try {
             pendingExportResult = result
@@ -565,8 +620,9 @@ class MainActivity : FlutterActivity() {
 
     private fun handleImport(result: MethodChannel.Result) {
         if (pendingImportResult != null) {
-            result.error("import", "上一个导入尚未完成", null)
-            return
+            val old = pendingImportResult
+            pendingImportResult = null
+            old?.error("import", "导入已中断，请重试", null)
         }
         try {
             pendingImportResult = result
@@ -589,8 +645,9 @@ class MainActivity : FlutterActivity() {
 
     private fun handlePickDocument(result: MethodChannel.Result) {
         if (pendingDocResult != null) {
-            result.error("document", "正在选择文件，请稍候", null)
-            return
+            val old = pendingDocResult
+            pendingDocResult = null
+            old?.error("document", "文件选择已中断，请重试", null)
         }
         try {
             pendingDocResult = result
@@ -1075,6 +1132,8 @@ class MainActivity : FlutterActivity() {
             REQ_EXPORT -> {
                 val r = pendingExportResult
                 val content = pendingExportContent
+                restoreExportUri = null
+                pendingRestoreExport = false
                 pendingExportResult = null
                 pendingExportContent = null
                 if (r == null) return
@@ -1089,12 +1148,17 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Throwable) {
                         r.error("export", "写入文件失败", null)
                     }
-                } else {
+                } else if (resultCode == Activity.RESULT_CANCELED) {
                     r.success(null)
+                } else {
+                    // 结果丢失（进程被重建 / 界面被销毁）：明确报错，Dart 侧会重新发起选择
+                    r.error("export", "导出已中断，请重试", null)
                 }
             }
             REQ_IMPORT -> {
                 val r = pendingImportResult
+                restoreImportUri = null
+                pendingRestoreImport = false
                 pendingImportResult = null
                 if (r == null) return
                 val uri = data?.data
@@ -1107,12 +1171,16 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Throwable) {
                         r.error("import", "读取文件失败", null)
                     }
-                } else {
+                } else if (resultCode == Activity.RESULT_CANCELED) {
                     r.success(null)
+                } else {
+                    r.error("import", "导入已中断，请重试", null)
                 }
             }
             REQ_PICK_DOC -> {
                 val r = pendingDocResult
+                restoreDocUri = null
+                pendingRestoreDoc = false
                 pendingDocResult = null
                 if (r == null) return
                 val uri = data?.data
@@ -1153,14 +1221,42 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /** Dart 侧在对话关闭（Activity 被重建）后询问是否有待恢复的系统文件选择器结果 */
+    private fun consumeRestore(): String? {
+        if (pendingRestoreExport) {
+            pendingRestoreExport = false
+            val u = restoreExportUri ?: ""
+            restoreExportUri = null
+            return "export:$u"
+        }
+        if (pendingRestoreImport) {
+            pendingRestoreImport = false
+            val u = restoreImportUri ?: ""
+            restoreImportUri = null
+            return "import:$u"
+        }
+        if (pendingRestoreDoc) {
+            pendingRestoreDoc = false
+            val u = restoreDocUri ?: ""
+            restoreDocUri = null
+            return "doc:$u"
+        }
+        return null
+    }
+
     override fun onDestroy() {
         try {
+            // 引擎销毁前通知仍挂起的文件选择器调用：明确返回「已中断」而不是悬挂
+            pendingExportResult?.error("export", "导出已中断，请重试", null)
+            pendingImportResult?.error("import", "导入已中断，请重试", null)
+            pendingDocResult?.error("document", "文件选择已中断，请重试", null)
             cleanupRenderView()
             pendingImageResult = null
             pendingExportResult = null
             pendingImportResult = null
             pendingDocResult = null
             pendingCameraPermResult = null
+            backupBt?.shutdown()
         } catch (_: Throwable) {
         }
         super.onDestroy()

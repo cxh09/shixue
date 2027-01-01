@@ -181,6 +181,96 @@ class Native {
     } catch (e) { logIgnored(e); }
   }
 
+  /* ---------------- 备份蓝牙互传（Android 原生实现） ---------------- */
+
+  /// 申请蓝牙权限（Android 12+ 的 BLUETOOTH_CONNECT）；低版本或无原生实现返回 false。
+  static Future<bool> btEnsurePermission() async {
+    try {
+      final ok = await _ch.invokeMethod<bool>('btEnsurePermission');
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 查询蓝牙状态与已配对设备：{supported, permission, enabled, name, devices:[{name,address}]}
+  static Future<Map<String, dynamic>> btInfo() async {
+    try {
+      final m = await _ch.invokeMethod('btInfo');
+      if (m is Map) return Map<String, dynamic>.from(m);
+    } catch (_) {}
+    return {
+      'supported': false,
+      'permission': false,
+      'enabled': false,
+      'name': '',
+      'devices': <Map<String, dynamic>>[],
+    };
+  }
+
+  static Future<bool> btOpenSettings() async {
+    try {
+      final ok = await _ch.invokeMethod<bool>('btOpenSettings');
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 开始发送备份，立即返回；进度通过 [btPoll] 获取
+  static Future<void> btSend(String address, String content) async {
+    await _ch.invokeMethod('btSend', {
+      'address': address,
+      'content': content,
+    });
+  }
+
+  /// 开始监听接收备份，立即返回；进度通过 [btPoll] 获取
+  static Future<void> btReceiveStart() async {
+    await _ch.invokeMethod('btReceiveStart');
+  }
+
+  /// 轮询传输状态：{phase, sent, total, message, peer, hasReceived}
+  static Future<Map<String, dynamic>> btPoll() async {
+    try {
+      final m = await _ch.invokeMethod('btPoll');
+      if (m is Map) return Map<String, dynamic>.from(m);
+    } catch (_) {}
+    return {
+      'phase': 'idle',
+      'sent': 0,
+      'total': 0,
+      'message': '',
+      'peer': '',
+      'hasReceived': false,
+    };
+  }
+
+  /// 取走接收完成的备份文本（取一次后清空）
+  static Future<String?> btTakeReceived() async {
+    try {
+      return await _ch.invokeMethod<String>('btTakeReceived');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> btCancel() async {
+    try {
+      await _ch.invokeMethod('btCancel');
+    } catch (_) {}
+  }
+
+  /// 系统文件选择器返回时若 Activity 被重建，原生侧保存了待恢复的 URI。
+  /// 返回 'export:uri' / 'import:uri' / 'doc:uri'，没有则返回 null。
+  static Future<String?> restoreFilePicker() async {
+    try {
+      return await _ch.invokeMethod<String>('restoreFilePicker');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 用系统扫码能力从本地图片中识别二维码/条码，返回第一个结果原文；
   /// 未识别到或平台无原生实现时返回 null。
   static Future<String?> decodeQrFromImage(List<int> bytes) async {

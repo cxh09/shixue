@@ -133,35 +133,28 @@ void main() {
       return '/download/$name';
     };
 
-    // 1) 不含图片
+    // 导出必须是完整备份：始终包含图片与 HTML 演示源码
     await app.exportData();
     expect(exportedName, startsWith('拾学AI-备份-'));
-    final slim = jsonDecode(captured!) as Map<String, dynamic>;
-    expect(slim['version'], kAppVersion);
-    expect(slim.containsKey('app'), true);
-    expect((slim['settings'] as Map).containsKey('llmKey'), false);
-    final slimHist = (slim['history'] as List).first as Map<String, dynamic>;
-    expect((slimHist['form'] as Map)['qImg'], '');
-    expect(((slimHist['chat'] as List).first as Map)['image'], '');
-    final slimAsk = ((slim['ask'] as Map)['messages'] as List).cast<Map>();
-    expect(slimAsk.any((m) => m['text'] == '问个问题'), true);
-    expect(slimAsk.any((m) => m['text'] == '问个问题' && (m['image'] ?? '') == ''),
-        true);
-    expect((slim['daily'] as Map)['offset'], 3);
-    expect(((slim['daily'] as Map)['ai'] as List).length, 1);
-    expect(app.toast.text, '已导出');
-
-    // 2) 含图片
-    captured = null;
-    await app.exportData(includeImages: true);
     final full = jsonDecode(captured!) as Map<String, dynamic>;
+    expect(full['version'], kAppVersion);
+    expect(full.containsKey('app'), true);
+    expect((full['settings'] as Map).containsKey('llmKey'), false);
     final fullHist = (full['history'] as List).first as Map<String, dynamic>;
     expect((fullHist['form'] as Map)['qImg'], img);
     expect(((fullHist['chat'] as List).first as Map)['image'], img);
+    final fullAsk = ((full['ask'] as Map)['messages'] as List).cast<Map>();
+    expect(fullAsk.any((m) => m['text'] == '问个问题'), true);
+    expect(
+      fullAsk.any((m) => m['text'] == '问个问题' && (m['image'] ?? '') == img),
+      true,
+    );
+    expect((full['daily'] as Map)['offset'], 3);
+    expect(((full['daily'] as Map)['ai'] as List).length, 1);
     expect(app.toast.text, '已导出');
     expect(captured!.length, greaterThan(0));
 
-    // 3) 导入含图片的备份：恢复答疑与每日题，保留本机 Key，切到浅色主题
+    // 3) 导入含图片的备份（强制覆盖恢复）：恢复答疑与每日题，保留本机 Key，切到浅色主题
     final backup = jsonEncode({
       'app': 'shixue-ai',
       'version': kAppVersion,
@@ -186,8 +179,8 @@ void main() {
         ]
       },
     });
-    AppStore.debugImportFile = () async => backup;
-    await app.importData();
+    // 覆盖恢复：本机已有数据，走 replace 语义（换机 / 误操作后恢复）
+    expect(await app.importBackupText(backup, replace: true), true);
     expect(app.ask.messages.any((m) => m.text == '导入的问题'), true);
     expect(app.ask.messages.any((m) => m.text == '导入的回答'), true);
     expect(app.ask.messages.first.role, 'ai'); // 补回欢迎语

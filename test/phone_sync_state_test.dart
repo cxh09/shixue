@@ -63,7 +63,7 @@ void main() {
     expect(app.toast.text, contains('9'));
   });
 
-  test('批改单题：手机图片写入题目照片；已有题目照片后拒绝覆盖', () async {
+  test('批改单题：手机图片写入题目照片；已有题目照片后补作答位，均满后拒绝', () async {
     final app = AppState();
     addTearDown(app.dispose);
     await app.init();
@@ -73,10 +73,17 @@ void main() {
     app.applyPhoneSyncItem(_img(_imgA));
     expect(app.single.form.qImg, _imgA);
 
-    // 已有 qImg 且题目文字为空 → 不再覆盖
+    // 题目位已占用：作答位为空时补作答位（不再因题目文字为空而丢图）
     app.applyPhoneSyncItem(_img(_imgB));
     expect(app.single.form.qImg, _imgA);
-    expect(app.single.form.aImg, '');
+    expect(app.single.form.aImg, _imgB);
+
+    // 两位都满：不再覆盖，给出提示，图片也不混进答疑待发送区
+    app.applyPhoneSyncItem(_img('$_imgA#extra'));
+    expect(app.single.form.qImg, _imgA);
+    expect(app.single.form.aImg, _imgB);
+    expect(app.ask.pendingImages, isEmpty);
+    expect(app.toast.text, contains('图片已满'));
 
     // 撤回题目照片
     app.removePhoneSyncItem('3', _keyOf(_imgA));
@@ -96,6 +103,20 @@ void main() {
 
     app.removePhoneSyncItem('4', _keyOf(_imgA));
     expect(app.exam.form.pageImages, [_imgB]);
+  });
+
+  test('非答疑页收到的文字与图片统一落到答疑输入区，不丢失', () async {
+    final app = AppState();
+    addTearDown(app.dispose);
+    await app.init();
+    app.tab = 'mine';
+    app.applyPhoneSyncItem(const PhoneSyncItem(kind: 'text', text: '来自手机的文字'));
+    app.applyPhoneSyncItem(_img(_imgA));
+    expect(app.ask.input, '来自手机的文字');
+    expect(app.ask.pendingImages, [_imgA]);
+    app.tab = 'home';
+    app.removePhoneSyncItem('6', _keyOf(_imgA));
+    expect(app.ask.pendingImages, isEmpty);
   });
 
   test('撤回文字：只提示，不动输入框', () async {

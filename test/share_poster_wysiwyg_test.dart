@@ -137,4 +137,46 @@ void main() {
     uiImg.dispose();
     app.dispose();
   });
+
+  testWidgets('分享海报包含函数图像：正文之后绘制 PlotView 与公式角标', (tester) async {
+    tester.view.physicalSize = const Size(390 * 2, 1200 * 2);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    final msg = ChatMsg(role: 'ai', text: '我们来看这个二次函数图像。', plot: 'quad');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppScope(
+          app: app,
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: SizedBox(
+                width: 390,
+                child: SharePosterCard(
+                  ai: true,
+                  content: msg.text,
+                  accent: const Color(0xFF10B981),
+                  msg: msg,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final plotCard = find.byKey(const ValueKey('share-plot-card'));
+    expect(plotCard, findsOneWidget);
+    expect(find.byKey(const ValueKey('share-plot-formula')), findsOneWidget);
+    final plotView = find.descendant(of: plotCard, matching: find.byType(PlotView));
+    expect(plotView, findsOneWidget);
+    final plotRect = tester.getRect(plotView);
+    expect(plotRect.width, greaterThan(200));
+    expect(plotRect.height, greaterThan(150));
+    final textBottom = tester.getBottomLeft(find.text('我们来看这个二次函数图像。')).dy;
+    expect(tester.getTopLeft(plotCard).dy, greaterThanOrEqualTo(textBottom),
+        reason: '函数图像应位于正文下方');
+    app.dispose();
+  });
 }

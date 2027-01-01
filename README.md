@@ -1,28 +1,29 @@
 # 拾学 AI（shixue_ai）
 
 面向高中生的学习助手 App（Flutter，主要发布 Android）。围绕「批改 → 记忆 → 推荐 → 练习 → 答疑」做学习闭环：
-拍照 / 文字提交题目与作答，AI 给出评分、错因、相似题与讲解；答疑页支持文字、图片、文档（PDF / Word / PPT）与函数图像、网页演示卡片；内置拼音输入法、错题本、手机联动（扫码把手机上的图片/文件/文字同步到电脑端）。
+拍照 / 文字提交题目与作答，AI 给出评分、错因、相似题与讲解；答疑页支持文字、图片、文档（PDF / Word / PPT）、函数图像与交互演示卡片；内置拼音输入法、错题本、手机联动（扫码把手机上的图片/文件/文字同步到电脑端）以及二维码 / 蓝牙备份传输。
 
 ## 功能概览
 
 | 模块 | 说明 |
 | --- | --- |
-| 批改 | 单题批改 / 整卷批改；拍照或文字输入；支持多轮追问（AI 讲题） |
-| 答疑 | 多会话、流式输出、深度思考过程展示、图片与文档附件、富内容工具（卡片 / 函数图像 / 交互演示 / 批改报告 / 提问 / 上传卡片） |
-| 每日一题 | 依据薄弱点记忆与学科轮转生成 3 题，可换一批 |
-| 记忆 | 个人描述（用户自设）+ 薄弱点掌握度模型，AI 通过 Memory 工具维护 |
-| 我的 | 个人资料（头像可换）、输入法、外观模式、数据备份与导出导入、保留上限 |
+| 答疑 | 多会话、流式输出、深度思考过程展示、图片与文档附件、富内容工具（卡片 / 函数图像 / 交互演示 / 批改报告 / 提问 / 上传卡片）、Token 与费用估算 |
+| 每日 | 依据薄弱点掌握度与学科轮转生成 3 题（含折叠参考答案与解析）、可换一批；薄弱点视图、个人描述 / 偏好记忆、错题本 |
+| 应用 | 单题批改 / 整卷批改入口；AI 交互演示收藏夹（运行、再次打开、移除） |
+| 批改 | 单题支持拍照 + 文字、整卷支持最多 9 张照片或文字；多轮追问（AI 讲题）、相似题、自评回写掌握度 |
+| 我的 | 个人资料（头像可换）、记忆、输入法、外观模式、储存空间与数据备份、帮助与反馈、关于软件 |
 | 应用内演示 | AI 输出的 HTML 交互演示在 WebView 中运行，可收藏、局域网扫码分享 |
 | 手机联动 | 电脑模式下弹二维码，手机同 WiFi 扫码后即可查看对话、切换会话、上传图片/文件/文字 |
+| 备份传输 | 文件导出 / 导入、局域网二维码 HTTPS 传输（每次现场生成自签证书 + 指纹校验）、安卓蓝牙传输 |
 | 开发者选项 | 关于软件页短按版本号 7 次解锁：请求日志、消息调试、设备检测、性能浮窗、演示模式、电脑模式等 |
 
 ## 技术栈
 
-- Flutter / Dart（SDK `>=3.8.0 <4.0.0`），Material + 自建设计组件（`lib/widgets.dart`），TDesign 主题仅作 Token 映射
+- Flutter / Dart（SDK `>=3.8.0 <4.0.0`），Material + 自建设计组件（`lib/widgets.dart`），TDesign 主题仅作 Token 映射与 Toast 展示
 - 状态：`AppState extends ChangeNotifier`，通过 `AppScope`（`InheritedNotifier`）下发
 - 网络：`http` 直连 OpenAI 兼容接口（`{base}/chat/completions`、`{base}/files`），支持流式 SSE 与工具调用
-- 存储：本地单文件 JSON 快照（Android 应用私有目录原子写入；Web 端 localStorage）
-- 原生能力：`MethodChannel('shixue/native')`（选图、相机权限、文件导入导出、分享、设备信息、HTML 转图、保活通知等），实现见 `android/app/src/main/kotlin/com/cxh09/shixue/MainActivity.kt`
+- 存储：本地单文件 JSON 快照（Android 应用私有目录原子写入；Web 端 localStorage），图片与备份分离编码
+- 原生能力：`MethodChannel('shixue/native')`（选图、相机权限、文件导入导出、分享、设备信息、HTML 转图、保活通知、蓝牙、二维码识别等），实现见 `android/app/src/main/kotlin/com/cxh09/shixue/MainActivity.kt` 与 `BackupBluetooth.kt`
 
 ## 目录结构
 
@@ -33,21 +34,24 @@ lib/
   models.dart          数据模型、Settings、版本号 kAppVersion
   llm.dart             OpenAI 兼容客户端、工具调用与提示词
   engine.dart          本地题库、推荐与离线示例
-  widgets.dart         公共组件（MHead / CardBox / CtaBtn / SectionTitle / ProfileAvatar 等）
-  overlays.dart        抽屉、设置页、弹层与 Toast
-  shell.dart           底部导航与页面骨架
-  tabs/                答疑 / 每日 / 应用 / 我的 四个首页
+  widgets.dart         公共组件（TabTopBar / MHead / CardBox / CtaBtn / ButtonStrip 等）
+  shell.dart           底部导航、侧边抽屉、路由栈与页面骨架
+  overlays.dart        设置页、抽屉、选择面板与 Toast 桥接
+  chat.dart / new_tools.dart / md.dart / plot.dart   消息渲染、工具卡片、Markdown、函数图像
+  tabs/                答疑 / 每日 / 应用 / 我的 四个首页（ask / daily / apps / mine）
+  correct.dart 相关     lib/tabs/correct.dart 批改输入、报告与 AI 讲题
   ime/                 内置拼音输入法引擎与键盘
   html_runner.dart     AI 网页卡片与全屏运行、局域网分享
   phone_sync_*.dart    手机联动（本机 HTTP 服务 + 手机端 H5）
+  backup_qr_*.dart / backup_bt_*.dart   二维码 / 蓝牙备份传输
   store*.dart          跨平台存储与文件能力门面
   native.dart          原生能力桥
+  dev.dart             关于软件、开发者选项与请求日志
 android/               Android 工程（签名配置在 android/key.properties，不入库）
 windows/ web/          桌面与 Web 工程（原生能力目前仅 Android 完整实现）
-test/                  单元 / Widget 测试（flutter test）
-tool/                  辅助脚本（包括版本号递增 bump_version.dart）
+test/                  单元 / Widget 测试（flutter test，489 项）
+tool/                  辅助脚本（版本号递增 bump_version.dart、输入法词库转换）
 UI_DESIGN.md           界面设计规范与组件库说明
-OPTIMIZATION_PLAN.md   学习闭环优化方案（历史规划文档）
 ```
 
 ## 本地运行与构建
@@ -72,21 +76,21 @@ Release 构建要求本机存在 `android/key.properties` 与对应 keystore（`
 dart run tool/bump_version.dart
 ```
 
-脚本会把 `z` 递增 1（如 `1.6.21 → 1.6.22`）并把构建号 `+1`，同时更新两处。`test/version_sync_test.dart` 会校验两处同步，防止只改一处。
+脚本会把 `z` 递增 1 并把构建号 `+1`，同时更新两处。`test/version_sync_test.dart` 会校验两处同步，防止只改一处。
 
 ## 测试
 
-- `flutter test` 全量（当前 430+ 项，覆盖模型、状态、网络层、手机联动协议、界面组件与主要页面）
-- 关键分组：`state_test` / `llm_test` / `phone_sync_test` / `phone_sync_state_test` / `limits_test` / `card_tool_test` / `version_sync_test` 等
+- `flutter test` 全量（489 项，覆盖模型、状态、网络层、手机联动协议、备份传输、界面组件与主要页面）
+- 关键分组：`state_test` / `llm_test` / `llm_tools_v2_test` / `phone_sync_test` / `phone_sync_state_test` / `storage_backup_test` / `limits_test` / `card_tool_test` / `version_sync_test` 等
 
 ## 隐私与安全说明
 
 - API Key 仅保存在本机，导出备份不含 Key，导入备份保留本机已填写的 Key。
-- 本机数据（头像、对话、批改记录）以明文 JSON 保存在应用私有目录，可在「我的 → 数据备份」一键清空。
+- 本机数据（头像、对话、批改记录）以明文 JSON 保存在应用私有目录，可在「我的 → 储存空间」一键清空。
 - 网络仅允许 https；系统仅对本机回环地址（localhost / 127.0.0.1 / 10.0.2.2）放行明文 HTTP（见 `android/app/src/main/res/xml/network_security_config.xml`）。
-- 手机联动的 token 通过扫码地址的 `#` 片段传给页面，接口请求统一用 `x-sync-token` 请求头校验，不出现在 URL 路径与访问日志中；关闭弹层即停服务。
+- 手机联动的 token 通过扫码地址的 `#` 片段传给页面，接口请求统一用 `x-sync-token` 请求头校验，不出现在 URL 路径与访问日志中；电脑模式开启期间服务常驻，关闭二维码窗口不会断开连接。
+- 二维码备份传输每次开启时在设备本机生成临时自签证书，证书指纹随二维码 `#` 片段传递，导入端只接受该次指纹；传输结束证书即销毁，仓库不预置任何私钥。
 
 ## 相关资料
 
 - 界面规范：[`UI_DESIGN.md`](UI_DESIGN.md)
-- 学习闭环优化规划：[`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md)

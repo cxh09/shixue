@@ -141,6 +141,7 @@ void main() {
 
     await tester.pump(const Duration(seconds: 4));
     app.dispose();
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('HTML 源代码弹层：正文滑动不回弹，长按可选中文字', (tester) async {
@@ -181,5 +182,6 @@ void main() {
 
     await tester.pump(const Duration(seconds: 4));
     app.dispose();
+    debugDefaultTargetPlatformOverride = null;
   });
 }

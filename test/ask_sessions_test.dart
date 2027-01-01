@@ -221,6 +221,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(app.currentAskId, secondId);
     expect(app.ask.messages.any((m) => m.text == '会话二的问题'), isTrue);
+    // 冲刷删除提示的 toast 定时器，避免测试结束时残留 pending timer
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('侧边栏：搜索框右侧圆形新建会话按钮，点按后新建、收起抽屉且不弹 toast', (
@@ -307,5 +309,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(app.history, isEmpty);
+    await tester.pump(const Duration(seconds: 5));
   });
 }

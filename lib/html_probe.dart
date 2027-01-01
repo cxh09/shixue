@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'safe_log.dart';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

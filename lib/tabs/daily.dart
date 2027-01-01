@@ -95,31 +95,30 @@ class DailyTab extends StatelessWidget {
   Widget build(BuildContext context) {
     // 订阅全局状态：切到每日页后，分段切换与每日题更新即时刷新
     final app = AppScope.of(context);
+    final topPad = statusBarInset(context);
+    // 内容铺满全屏（可滚动到状态栏背后），顶栏胶囊悬浮在状态栏下方；
+    // 列表用上内边距让出状态栏 + 胶囊区，首屏位置与原来一致。
     return MaxWidthFrame(
       maxWidth: kPageMaxWidth,
-      child: Column(
+      child: Stack(
         children: [
-          // 每日页顶部：居中标题 + 右侧错题本入口
-          SizedBox(
-            height: 56,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                const SimpleHead('每日'),
-                Positioned(
-                  right: 16,
-                  child: _MistakeEntryBtn(
-                    count: app.mistakes.length,
-                    onTap: app.openMistakes,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
+          Positioned.fill(
             child: app.dailySub == 'mistakes'
                 ? _MistakeBook(app)
                 : _rec(context),
+          ),
+          Positioned(
+            top: topPad,
+            left: 0,
+            right: 0,
+            child: TabTopBar(
+              key: const ValueKey('home-top-bar'),
+              title: '每日',
+              trailing: _MistakeEntryBtn(
+                count: app.mistakes.length,
+                onTap: app.openMistakes,
+              ),
+            ),
           ),
         ],
       ),
@@ -130,7 +129,12 @@ class DailyTab extends StatelessWidget {
     final list = app.dailyList;
     final ai = app.daily.ai != null && app.daily.ai!.isNotEmpty;
     return ListView(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + BottomBarSpace.of(context)),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        statusBarInset(context) + kTabTopBarHeight + 4,
+        16,
+        24 + BottomBarSpace.of(context),
+      ),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(0, 6, 0, 18),
@@ -639,7 +643,12 @@ class _MistakeBookState extends State<_MistakeBook> {
     }
     return ListView(
       key: const ValueKey('mistake-book'),
-      padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + BottomBarSpace.of(context)),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        statusBarInset(context) + kTabTopBarHeight + 4,
+        16,
+        24 + BottomBarSpace.of(context),
+      ),
       children: [
         Row(
           children: [

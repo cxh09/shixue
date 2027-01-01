@@ -268,21 +268,24 @@ void main() {
     expect(fake.startCount, 0);
     expect(find.text('按住说话'), findsOneWidget);
 
-    // 在遮罩中央按住 → 开始收音（用足够靠下的坐标避开顶部关闭按钮）
-    final g = await tester.startGesture(const Offset(195, 360));
+    // 在遮罩中央按住 → 开始收音（按按钮实际中心定位，兼容手机 / 宽屏布局）
+    const start = Offset(195, 360);
+    final cancelCenter = tester.getCenter(find.text('取消'));
+    final doneCenter = tester.getCenter(find.text('完成'));
+    final g = await tester.startGesture(start);
     await tester.pump(const Duration(milliseconds: 30));
     expect(app.voice.holding, true);
     expect(app.voice.phase, 'recording');
     expect(find.text('松手 完成'), findsOneWidget);
 
     // 移到左下「取消」按钮上 → 文案变成「松手 取消」
-    await g.moveBy(const Offset(-80, 140));
+    await g.moveBy(cancelCenter - start);
     await tester.pump(const Duration(milliseconds: 250));
     expect(app.voice.choice, 'cancel');
     expect(find.text('松手 取消'), findsOneWidget);
 
     // 移到右下「完成」按钮上 → 文案变成「松手 完成」
-    await g.moveBy(const Offset(420, 0));
+    await g.moveBy(doneCenter - cancelCenter);
     await tester.pump(const Duration(milliseconds: 250));
     expect(app.voice.choice, 'done');
     expect(find.text('松手 完成'), findsOneWidget);

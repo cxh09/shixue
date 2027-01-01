@@ -63,6 +63,9 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(LanShareSheet), findsNothing);
+    // 测试内显式停掉注入的服务器，释放 HttpServer 的 idle 定时器
+    await tester.runAsync(() => server.stop());
+    expect(server.url, isNull);
   });
 
   testWidgets('LanShareSheet：注入的实例在弹层关闭后不被停止（所有权归调用方）',

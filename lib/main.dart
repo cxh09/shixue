@@ -28,7 +28,8 @@ Future<void> main() async {
     // 本地字体先就位：避免 CanvasKit 运行时去 fonts.gstatic.com 拉取大量字体分片
     await loadWebFonts();
   }
-  // 方向不锁定：系统随传感器自由旋转，UI 布局按当前横竖屏自动切换
+  // 方向策略由保存的设置决定（默认跟随传感器旋转；强制竖屏 / 强制横屏在
+  // 开发者选项中二选一开启），app.init() 会按设置同步屏幕方向。
   final app = AppState();
   // Web 端同步预读已保存的数据：首帧就套用浅色/深色偏好，避免浅色用户启动时先闪一下深色
   if (kIsWeb) {

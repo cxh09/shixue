@@ -251,3 +251,55 @@ Future<bool> downloadImageBytes(String name, Uint8List bytes) async {
     return false;
   }
 }
+
+const _autoBackupKey = 'shixue_auto_backups';
+
+Future<String?> writeAutoBackup(String name, String content) async {
+  try {
+    final list = (await listAutoBackups());
+    final id = 'b${DateTime.now().millisecondsSinceEpoch}_$name';
+    try {
+      html.window.localStorage['$_autoBackupKey:$id'] = content;
+      list.insert(0, id);
+      // 只保留最近 3 份
+      while (list.length > 3) {
+        final old = list.removeLast();
+        html.window.localStorage.remove('$_autoBackupKey:$old');
+      }
+      html.window.localStorage[_autoBackupKey] = list.join('\n');
+      return id;
+    } catch (_) {
+      return null;
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<List<String>> listAutoBackups() async {
+  try {
+    final raw = html.window.localStorage[_autoBackupKey] ?? '';
+    return raw.split('\n').where((e) => e.trim().isNotEmpty).toList();
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<String?> readAutoBackup(String path) async {
+  try {
+    return html.window.localStorage['$_autoBackupKey:$path'];
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> deleteAutoBackup(String path) async {
+  try {
+    html.window.localStorage.remove('$_autoBackupKey:$path');
+    final list = await listAutoBackups();
+    list.remove(path);
+    html.window.localStorage[_autoBackupKey] = list.join('\n');
+  } catch (_) {}
+}
+
+Future<String?> pickQrImage() async => null;

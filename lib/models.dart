@@ -11,28 +11,7 @@ const String kMoyuUrl = 'https://yy2g.cxhhh.cn/play/';
  * ============================================================ */
 
 /// 应用版本号（与 pubspec.yaml 保持一致，展示在「我的」页与备份文件中）
-const String kAppVersion = '1.6.24';
-
-/// 可选的保留上限档位（在「数据备份」页调整；超限时自动裁剪并明确提示）
-const List<int> kHistoryLimitOptions = [10, 20, 50, 100];
-const List<int> kSessionLimitOptions = [10, 30, 50];
-const List<int> kFavLimitOptions = [20, 50, 100];
-
-/// 把任意输入钳到最近的合法档位；非法值回退到默认档位
-int normalizeLimitOption(dynamic raw, List<int> options, int fallback) {
-  final v = raw is int ? raw : int.tryParse('${raw ?? ''}') ?? fallback;
-  if (options.contains(v)) return v;
-  var best = fallback;
-  var bestGap = 1 << 30;
-  for (final o in options) {
-    final gap = (o - v).abs();
-    if (gap < bestGap) {
-      bestGap = gap;
-      best = o;
-    }
-  }
-  return options.contains(best) ? best : options.first;
-}
+const String kAppVersion = '1.6.37';
 
 String _s(dynamic v, [String d = '']) {
   if (v == null) return d;
@@ -96,6 +75,15 @@ class Settings {
   /// 开发者选项中的演示模式：开启后未接入模型时使用本地示例数据，默认关闭
   bool demoMode;
 
+  /// 强制横屏：默认关闭跟随传感器旋转；词典笔等设备可在开发者选项中开启
+  bool forceLandscape;
+
+  /// 强制竖屏：开发者选项中开启，与强制横屏互斥
+  bool forcePortrait;
+
+  /// 性能模式：默认开启，跳过毛玻璃高斯模糊等重特效，降低低端设备渲染开销
+  bool perfMode;
+
   /// 电脑模式（手动开关，开发者选项控制）：开启后启用电脑端行为
   /// （隐藏拍摄、提供「手机联动」扫码入口、侧边栏出现「手机联动」入口）。
   /// 不再按运行平台自动识别设备信息。
@@ -118,11 +106,6 @@ class Settings {
   double priceOut;
   double priceCache;
 
-  /// 保留上限：批改历史条数 / 答疑会话个数 / 演示收藏个数
-  int historyLimit;
-  int sessionLimit;
-  int favLimit;
-
   Settings({
     this.llmBaseUrl = 'https://api.deepseek.com/v1',
     this.llmKey = '',
@@ -137,6 +120,9 @@ class Settings {
     this.devPerfCompact = false,
     this.demoMode = false,
     this.pcMode = false,
+    this.forceLandscape = false,
+    this.forcePortrait = false,
+    this.perfMode = true,
     this.imeEnabled = false,
     this.imeLayout = 'qwerty',
     this.useBuiltinFont = false,
@@ -144,9 +130,6 @@ class Settings {
     this.priceIn = 0,
     this.priceOut = 0,
     this.priceCache = 0,
-    this.historyLimit = 20,
-    this.sessionLimit = 30,
-    this.favLimit = 50,
   });
 
   /// 按自定义单价估算一次用量的费用（元）
@@ -172,6 +155,8 @@ class Settings {
     // 旧版本可能存过演示模式 / Dify 接入（mode、baseUrl、workflowKey），
     // 现已统一为「大模型 API」，多余字段读取时直接忽略。
     final d = Settings();
+    final fl = j.containsKey('forceLandscape') ? _b(j['forceLandscape']) : false;
+    final fp = j.containsKey('forcePortrait') ? _b(j['forcePortrait']) : false;
     return Settings(
       llmBaseUrl: _s(j['llmBaseUrl'], d.llmBaseUrl),
       llmKey: _s(j['llmKey'], ''),
@@ -186,6 +171,9 @@ class Settings {
       devPerfCompact: _b(j['devPerfCompact']),
       demoMode: _b(j['demoMode']),
       pcMode: _b(j['pcMode']),
+      forceLandscape: fl,
+      forcePortrait: fl ? false : fp,
+      perfMode: j.containsKey('perfMode') ? _b(j['perfMode']) : true,
       imeEnabled: _b(j['imeEnabled']),
       imeLayout: _s(j['imeLayout'], 'qwerty') == 't9' ? 't9' : 'qwerty',
       useBuiltinFont: _b(j['useBuiltinFont']),
@@ -193,15 +181,12 @@ class Settings {
       priceIn: _d(j['priceIn']),
       priceOut: _d(j['priceOut']),
       priceCache: _d(j['priceCache']),
-      historyLimit: normalizeLimitOption(j['historyLimit'], kHistoryLimitOptions, 20),
-      sessionLimit: normalizeLimitOption(j['sessionLimit'], kSessionLimitOptions, 30),
-      favLimit: normalizeLimitOption(j['favLimit'], kFavLimitOptions, 50),
     );
   }
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson({bool includeKey = true}) => {
     'llmBaseUrl': llmBaseUrl,
-    'llmKey': llmKey,
+    if (includeKey) 'llmKey': llmKey,
     'llmModel': llmModel,
     'llmVisionModel': llmVisionModel,
     'llmWebSearch': llmWebSearch,
@@ -213,6 +198,9 @@ class Settings {
     'devPerfCompact': devPerfCompact,
     'demoMode': demoMode,
     'pcMode': pcMode,
+    'forceLandscape': forceLandscape,
+    'forcePortrait': forcePortrait,
+    'perfMode': perfMode,
     'imeEnabled': imeEnabled,
     'imeLayout': imeLayout,
     'useBuiltinFont': useBuiltinFont,
@@ -220,9 +208,6 @@ class Settings {
     'priceIn': priceIn,
     'priceOut': priceOut,
     'priceCache': priceCache,
-    'historyLimit': historyLimit,
-    'sessionLimit': sessionLimit,
-    'favLimit': favLimit,
   };
 
   String get modeLabel => '大模型 API';
@@ -1259,6 +1244,10 @@ class ChatMsg {
   String docId;
   String docName;
 
+  /// 文档本地缓存路径（用于应用内预览；旧消息可能为空）
+  String docPath;
+  List<String> extraDocPaths;
+
   /// 除首张外的其余随消息发送的图片（多图上传）
   List<String> extraImages;
 
@@ -1312,6 +1301,8 @@ class ChatMsg {
     this.image = '',
     this.docId = '',
     this.docName = '',
+    this.docPath = '',
+    List<String>? extraDocPaths,
     List<String>? extraImages,
     List<String>? extraDocIds,
     this.reasoning = '',
@@ -1339,6 +1330,7 @@ class ChatMsg {
   }) : cards = cards ?? <HtmlCard>[],
        extraImages = extraImages ?? const <String>[],
        extraDocIds = extraDocIds ?? const <String>[],
+       extraDocPaths = extraDocPaths ?? const <String>[],
        askItems = askItems ?? <AskItem>[],
        toolEvents = toolEvents ?? <ToolEvent>[];
 
@@ -1354,6 +1346,12 @@ class ChatMsg {
     ...extraDocIds,
   ];
 
+  /// 本条消息携带的全部文档本地路径（含首个，用于应用内预览）
+  List<String> get allDocPaths => [
+    if (docPath.trim().isNotEmpty) docPath.trim(),
+    ...extraDocPaths.where((p) => p.trim().isNotEmpty),
+  ];
+
   factory ChatMsg.fromJson(Map<String, dynamic> j) => ChatMsg(
     role: _s(j['role'], 'ai'),
     text: _s(j['text']),
@@ -1367,6 +1365,8 @@ class ChatMsg {
     image: _s(j['image']),
     docId: _s(j['docId']),
     docName: _s(j['docName']),
+    docPath: _s(j['docPath']),
+    extraDocPaths: _strList(j['extraDocPaths']),
     extraImages: _strList(j['extraImages']),
     extraDocIds: _strList(j['extraDocIds']),
     reasoning: _s(j['reasoning']),
@@ -1426,6 +1426,8 @@ class ChatMsg {
     'image': image,
     if (docId.isNotEmpty) 'docId': docId,
     if (docName.isNotEmpty) 'docName': docName,
+    if (docPath.isNotEmpty) 'docPath': docPath,
+    if (extraDocPaths.isNotEmpty) 'extraDocPaths': extraDocPaths,
     if (extraImages.isNotEmpty) 'extraImages': extraImages,
     if (extraDocIds.isNotEmpty) 'extraDocIds': extraDocIds,
     if (reasoning.isNotEmpty) 'reasoning': reasoning,
@@ -1771,6 +1773,7 @@ class DailyQuestion {
     stem: _s(j['stem']),
     level: _s(j['level'], '★★★☆☆'),
     time: _s(j['time'], '6 分钟'),
+    weak: _b(j['weak']),
     reason: _s(j['reason']),
     subject: _s(j['subject'], '数学'),
     answer: _s(j['answer']),
@@ -1782,6 +1785,7 @@ class DailyQuestion {
     'stem': stem,
     'level': level,
     'time': time,
+    'weak': weak,
     'reason': reason,
     'subject': subject,
     'answer': answer,

@@ -1,5 +1,5 @@
 name: shixue_ai
-description: A new Flutter project.
+description: 拾学 AI —— 面向高中生的学习助手（批改、记忆、推荐、练习与答疑）。
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -15,7 +15,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.6.24+124
+version: 1.6.37+137
 environment:
   sdk: ">=3.8.0 <4.0.0"
 
@@ -38,6 +38,7 @@ dependencies:
   # 语音转文字：录音后上传腾讯云一句话识别（见 lib/tencent_asr.dart）
   record: ^6.2.1
   crypto: ^3.0.3
+  pointycastle: ^3.9.1
   http: ^1.2.2
   lucide_icons_flutter: ^4.0.5
   mobile_scanner: ^5.2.3
@@ -45,6 +46,8 @@ dependencies:
   # 拍照/相册选择：交给成熟三方库处理各 ROM 兼容（Photo Picker、EXIF、压缩），
   # 替代自研 ACTION_IMAGE_CAPTURE + FileProvider 链路（部分机型「读取图片失败」）
   image_picker: ^1.1.2
+  # 桌面端（Windows / macOS / Linux）选择文档、导出与导入备份文件
+  file_selector: ^1.0.3
   # 局域网分享二维码：把演示页挂在本机 HTTP 服务器，同 WiFi 扫码查看
   qr_flutter: ^4.1.0
   tdesign_flutter: ^1.1.2
@@ -53,6 +56,11 @@ dependencies:
   # 应用内运行 AI 输出的 HTML 项目（Android 系统 WebView）
   webview_flutter: ^4.14.1
   webview_flutter_android: ^4.14.1
+  # 电脑端（Windows）WebView2 渲染：桌面端内嵌运行 HTML 演示与网页
+  flutter_inappwebview_windows: ^0.6.0
+  flutter_inappwebview_platform_interface: ^1.3.0
+  # 对话文档预览：PDF / Word / Excel 本地文件查看
+  flutter_preview_file: ^0.0.9
 
   material_ui: any
 dev_dependencies:
@@ -66,6 +74,9 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^4.0.0
 dependency_overrides:
+  # flutter_preview_file 0.0.9 将 webview_flutter 钉死在 4.13.1，与主工程的 4.14.1 冲突；
+  # 统一到 4.14.1（同为 4.x，API 兼容），保留主工程 WebView 修复。
+  webview_flutter: ^4.14.1
   # record_android 1.5.2 使用了新版 Flutter 的 flutter.compileSdkVersion 写法，
   # 当前 Flutter 3.24 的 Gradle 插件未向插件子工程注入 flutter 扩展；
   # 这里用本地副本把 compileSdk 固定为 34（见 third_party/record_android）。
@@ -89,6 +100,8 @@ flutter:
     - assets/ime/full_dict.bin.gz
     # 「云游二高」小程序图标（页面本体已改为在线访问，不再内置离线资源）
     - assets/moyu_emblem.png
+    # 开发者选项 → 设备检测 → 常用工具 → WebView 检测（单文件离线页面）
+    - webview_info.html
 
   fonts:
     - family: HarmonyOS Sans SC

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shixue_ai/html_view.dart';
 import 'package:shixue_ai/main.dart';
 import 'package:shixue_ai/state.dart';
 
@@ -17,7 +18,7 @@ Future<void> _sendSystemBack(WidgetTester tester) async {
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
-  for (var i = 0; i < 6; i++) {
+  for (var i = 0; i < 4; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
@@ -29,6 +30,8 @@ void main() {
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
+    debugUrlViewBuilder = (url) => Text('WEB:$url');
+    addTearDown(() => debugUrlViewBuilder = null);
     final app = AppState();
     addTearDown(app.dispose);
     await tester.pumpWidget(ShixueApp(app));

@@ -137,6 +137,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('html-runner-close')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    // 等收藏/取消收藏的 toast 定时器结束，避免 Pending timers
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('应用页：单题/全卷入口与收藏演示，可再次运行与移除', (tester) async {
@@ -144,6 +146,8 @@ void main() {
     addTearDown(app.dispose);
     final html = normalizeHtmlDocument('<div id="again">again</div>');
     app.toggleHtmlFav('受力分析演示', html);
+    // 等“已收藏”toast 定时器结束
+    await tester.pump(const Duration(seconds: 3));
 
     final seen = <String>[];
     debugHtmlViewBuilder = (h, {key}) {
@@ -215,6 +219,8 @@ void main() {
     expect(app.htmlFavs, isEmpty);
     await tester.pump();
     expect(find.textContaining('还没有收藏的演示'), findsOneWidget);
+    // 等移除收藏的 toast 定时器结束
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('运行页固定深色底，状态栏图标强制浅色', (tester) async {
@@ -224,6 +230,8 @@ void main() {
     addTearDown(() => debugHtmlViewBuilder = null);
 
     app.toggleHtmlFav('科学计算器', normalizeHtmlDocument('<div>calc</div>'));
+    // 等“已收藏”toast 定时器结束
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpWidget(_host(app, const AppsTab()));
     await tester.pump();
 

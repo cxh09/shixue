@@ -76,7 +76,7 @@ const Map<String, List<HelpFaq>> kHelpFaqs = {
     ),
     HelpFaq(
       '换模型后之前的记录还在吗？',
-      '在。历史对话、批改记录、错题本与记忆都保存在本机，切换模型不会清空数据；重要内容建议定期用「数据备份」导出。',
+      '在。历史对话、批改记录、错题本与记忆都保存在本机，切换模型不会清空数据；重要内容建议定期用「储存空间 → 数据备份」导出。',
     ),
   ],
   '分享': [
@@ -106,17 +106,12 @@ class HelpFeedbackSheet extends StatefulWidget {
 
 class _HelpFeedbackSheetState extends State<HelpFeedbackSheet> {
   final TextEditingController _search = ImeTextController();
-  final TextEditingController _feedback = ImeTextController();
   String _category = kHelpCategories.first;
   int? _expanded;
-  bool _showFeedbackHistory = false;
-
-  static const List<String> _quickTags = ['卡顿', '批改不准', '闪退', '功能建议'];
 
   @override
   void dispose() {
     _search.dispose();
-    _feedback.dispose();
     super.dispose();
   }
 
@@ -148,63 +143,13 @@ class _HelpFeedbackSheetState extends State<HelpFeedbackSheet> {
         app.openAppearance();
       case 'ime':
         app.openSheet('ime');
-      case 'about':
-        app.openSheet('about');
-      case 'cache':
-        clearDataUrlCache();
-        app.tip('已清除图片缓存', 'success');
-      case 'history':
-        setState(() => _showFeedbackHistory = !_showFeedbackHistory);
+      case 'deviceType':
+        app.openSheet('deviceType');
+      case 'feedback':
+        app.openSheet('feedback');
+      case 'manual':
+        app.openSheet('manual');
     }
-  }
-
-  Widget _banner(AppState app) {
-    final accent = app.accent;
-    return CardBox(
-      key: const ValueKey('help-banner'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
-      gradient: LinearGradient(
-        colors: [accent.a(0.16), accent.a(0.03)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Hi，${app.profile.name}',
-                  style: ts(21, w: FontWeight.w800, color: C.strong),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '拾学 AI 使用助手 · 遇到问题先试试自助服务',
-                  style: ts(12.5, color: C.text2, h: 1.5),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            width: 52,
-            height: 52,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: accent.hex,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Icon(
-              LucideIcons.lifeBuoy,
-              size: 28,
-              color: accent.ink,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _selfServices(AppState app) {
@@ -212,12 +157,12 @@ class _HelpFeedbackSheetState extends State<HelpFeedbackSheet> {
     const actions = <MapEntry<String, String>>[
       MapEntry('settings', '模型接入'),
       MapEntry('memory', '记忆管理'),
-      MapEntry('data', '数据备份'),
+      MapEntry('data', '储存空间'),
       MapEntry('appearance', '外观设置'),
       MapEntry('ime', '输入法'),
-      MapEntry('cache', '清除缓存'),
-      MapEntry('history', '反馈记录'),
-      MapEntry('about', '关于软件'),
+      MapEntry('deviceType', '设备类型'),
+      MapEntry('feedback', '反馈与建议'),
+      MapEntry('manual', '使用说明'),
     ];
     const icons = <String, IconData>{
       'settings': LucideIcons.settings2,
@@ -225,55 +170,64 @@ class _HelpFeedbackSheetState extends State<HelpFeedbackSheet> {
       'data': LucideIcons.hardDrive,
       'appearance': LucideIcons.palette,
       'ime': LucideIcons.keyboard,
-      'cache': LucideIcons.trash2,
-      'history': LucideIcons.history,
-      'about': LucideIcons.info,
+      'deviceType': LucideIcons.monitorSmartphone,
+      'feedback': LucideIcons.messageSquarePlus,
+      'manual': LucideIcons.bookOpenText,
     };
     return CardBox(
       key: const ValueKey('help-self-services'),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('自助服务', style: ts(16, w: FontWeight.w700, color: C.strong)),
-          const SizedBox(height: 16),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 4,
-              mainAxisSpacing: 16,
-              childAspectRatio: 0.82,
-            ),
-            itemCount: actions.length,
-            itemBuilder: (_, i) {
-              final a = actions[i];
-              return GestureDetector(
-                key: ValueKey('help-action-${a.key}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _onSelfAction(a.key, app),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: accent.a(0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icons[a.key], size: 20, color: accent.hex),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      a.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(12, color: C.text, h: 1.2),
-                    ),
-                  ],
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, box) {
+              // 宽屏（电脑端 / 平板横屏）一行放 8 项，窄屏 4 列两行；
+              // 固定行高贴合图标+文字内容，避免原 childAspectRatio 随宽度拉高产生大片空白。
+              final cols = box.maxWidth >= 560 ? 8 : 4;
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: cols,
+                  mainAxisSpacing: cols == 8 ? 0 : 10,
+                  mainAxisExtent: 68,
                 ),
+                itemCount: actions.length,
+                itemBuilder: (_, i) {
+                  final a = actions[i];
+                  return GestureDetector(
+                    key: ValueKey('help-action-${a.key}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _onSelfAction(a.key, app),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: accent.a(0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icons[a.key], size: 19, color: accent.hex),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          a.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ts(12, color: C.text, h: 1.2),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -373,7 +327,7 @@ class _HelpFeedbackSheetState extends State<HelpFeedbackSheet> {
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
                 child: Text(
-                  '没有找到相关问题，试试在下方提交反馈',
+                  '没有找到相关问题，试试通过「反馈与建议」告诉我们',
                   style: ts(13, color: C.text3),
                 ),
               ),
@@ -447,162 +401,14 @@ class _HelpFeedbackSheetState extends State<HelpFeedbackSheet> {
     );
   }
 
-  Widget _feedbackCard(AppState app) {
-    final accent = app.accent;
-    return CardBox(
-      key: const ValueKey('help-feedback-card'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('问题反馈', style: ts(16, w: FontWeight.w700, color: C.strong)),
-          const SizedBox(height: 5),
-          Text(
-            '描述遇到的问题或改进建议，反馈会保存在本机，方便回看',
-            style: ts(12, color: C.text3, h: 1.5),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final tag in _quickTags)
-                GestureDetector(
-                  key: ValueKey('help-tag-$tag'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    final cur = _feedback.text.trim();
-                    if (!cur.contains(tag)) {
-                      _feedback.text = cur.isEmpty ? tag : '$cur，$tag';
-                    }
-                    setState(() {});
-                  },
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: accent.a(0.10),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      tag,
-                      style: ts(
-                        11.5,
-                        w: FontWeight.w600,
-                        color: accent.hex,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          MTextArea(
-            key: const ValueKey('help-feedback-input'),
-            controller: _feedback,
-            hint: '请描述你遇到的问题、操作步骤或希望改进的地方…',
-            minLines: 3,
-            maxLines: 6,
-            onChanged: (_) => setState(() {}),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: CtaBtn(
-              '提交反馈',
-              key: const ValueKey('help-feedback-submit'),
-              onTap: _feedback.text.trim().isEmpty
-                  ? null
-                  : () {
-                      app.submitFeedback(_feedback.text);
-                      _feedback.clear();
-                      setState(() {});
-                    },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _historyCard(AppState app) {
-    return CardBox(
-      key: const ValueKey('help-feedback-history'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                '我的反馈 · ${app.feedbacks.length} 条',
-                style: ts(15, w: FontWeight.w700, color: C.strong),
-              ),
-              const Spacer(),
-              if (app.feedbacks.isNotEmpty)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => app.clearFeedbacks(),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 4,
-                    ),
-                    child: Icon(
-                      LucideIcons.trash2,
-                      size: 16,
-                      color: C.text3,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (app.feedbacks.isEmpty)
-            Text('还没有提交过反馈', style: ts(12.5, color: C.text3))
-          else
-            ...app.feedbacks.map(
-              (e) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: C.fill,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        e['text'] ?? '',
-                        style: ts(12.5, color: C.text, h: 1.55),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        e['time'] ?? '',
-                        style: ts(11, color: C.text3),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _banner(app),
         _selfServices(app),
         _faqCard(app),
-        _feedbackCard(app),
-        if (_showFeedbackHistory || app.feedbacks.isNotEmpty)
-          _historyCard(app),
       ],
     );
   }

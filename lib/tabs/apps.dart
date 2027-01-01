@@ -17,17 +17,19 @@ class AppsTab extends StatelessWidget {
     // 依赖 AppScope：收藏 / 移除演示后自动刷新列表
     final app = AppScope.of(context);
     final favs = app.htmlFavs;
+    final topPad = statusBarInset(context);
+    // 内容铺满全屏（可滚动到状态栏背后），顶栏胶囊悬浮在状态栏下方；
+    // 列表用上内边距让出状态栏 + 胶囊区。
     return MaxWidthFrame(
       maxWidth: kPageMaxWidth,
-      child: Column(
+      child: Stack(
         children: [
-          const SimpleHead('应用'),
-          Expanded(
+          Positioned.fill(
             child: ListView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
                 16,
-                4,
+                topPad + kTabTopBarHeight + 4,
                 16,
                 20 + BottomBarSpace.of(context),
               ),
@@ -78,6 +80,12 @@ class AppsTab extends StatelessWidget {
                   for (final f in favs) _favTile(context, app, f),
               ],
             ),
+          ),
+          Positioned(
+            top: topPad,
+            left: 0,
+            right: 0,
+            child: const TabTopBar(key: ValueKey('apps-top-bar'), title: '应用'),
           ),
         ],
       ),

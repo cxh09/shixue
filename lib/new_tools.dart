@@ -426,24 +426,20 @@ SectionTitle _reportSection(String title, [String? trailing]) => SectionTitle(
       fontSize: 13,
     );
 
-/// 打开批改报告详情页（全屏新页面）：聊天里的报告只显示摘要卡片，点击才进入完整报告
+/// 打开批改报告详情页（全屏新页面）：聊天里的报告只显示摘要卡片，点击才进入完整报告。
+/// 转场与设置页一致：使用 [ParallaxBackPage]（右侧滑入 + 底层视差 + 左缘侧滑返回）。
 Future<void> showReportDetail(BuildContext context, ReportToolArgs r) {
   final app = AppScope.read(context);
-  return trackModalRoute(
-    Navigator.of(context),
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      barrierLabel: '批改报告',
-      barrierColor: const Color(0xF20A0A0C),
-      transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (ctx, a1, a2) => AppScope(
-        app: app,
-        child: Material(color: C.bg, child: ReportDetailPage(r: r)),
-      ),
-      transitionBuilder: popupFadeScaleTransition,
+  final nav = Navigator.of(context);
+  final route = ParallaxBackPage<void>(
+    key: ValueKey('report-detail-${identityHashCode(r)}'),
+    swipeBackBlocked: () => app.drawerOpen || app.voice.active,
+    child: AppScope(
+      app: app,
+      child: Material(color: C.bg, child: ReportDetailPage(r: r)),
     ),
-  );
+  ).createRoute(context);
+  return trackModalRoute(nav, nav.push(route));
 }
 
 /// ShowReport 批改报告摘要卡片：卡片只展示判分 / 三档判定与题目摘要，

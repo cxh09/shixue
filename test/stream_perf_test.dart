@@ -309,6 +309,8 @@ void main() {
     app.touch();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
+    // 等待上一轮惯性滚动回弹与新增内容的布局收敛
+    await tester.pump(const Duration(milliseconds: 600));
     expect(controller.position.pixels,
         closeTo(controller.position.maxScrollExtent, 1));
   });

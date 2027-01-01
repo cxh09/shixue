@@ -1,22 +1,32 @@
 import 'dart:convert';
-import 'safe_log.dart';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart' as fs;
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import 'models.dart';
 import 'native.dart';
+import 'safe_log.dart';
+
+/// 测试进程内本次 isolate 的随机后缀：避免上次运行遗留的同 pid 文件被读到，
+/// 也避免同一进程内并行测试文件共用一份存储。
+final String _testRunTag = Platform.environment.containsKey('FLUTTER_TEST')
+    ? List<int>.generate(4, (_) => Random.secure().nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join()
+    : '';
 
 Future<File> _dataFile() async {
   var dir = await Native.filesDir();
   if (dir.isEmpty) dir = Directory.systemTemp.path;
   // flutter test 运行时不同测试文件在并行 Isolate/进程中同时读写存储，
-  // 按进程号隔离文件名，避免测试之间互相 clearData/覆盖造成偶发失败；
-  // 同一进程内多个 AppState 共享同一文件，重启恢复类测试不受影响。
+  // 用「进程号 + isolate 随机后缀」隔离文件名，避免测试之间互相 clearData/覆盖；
+  // 同一 isolate 内多个 AppState 共享同一文件，重启恢复类测试不受影响。
   final name = Platform.environment.containsKey('FLUTTER_TEST')
-      ? 'shixue_data_$pid.json'
+      ? 'shixue_data_${pid}_$_testRunTag.json'
       : 'shixue_data.json';
   return File('$dir/$name');
 }
@@ -63,6 +73,40 @@ Future<void> clearData() async {
   }
 }
 
+int _docPreviewSeq = 0;
+
+/// 将对话文档落盘到应用私有目录，保存消息后仍可随时点开预览。
+/// 文件名只保留安全字符，并带时间戳与序号避免同名覆盖。
+Future<String?> saveDocPreview(String name, Uint8List bytes) async {
+  if (bytes.isEmpty) return null;
+  try {
+    var dir = await Native.filesDir();
+    if (dir.isEmpty) dir = Directory.systemTemp.path;
+    final folder = Directory('$dir/doc_previews');
+    if (!await folder.exists()) await folder.create(recursive: true);
+    final safe = name
+        .trim()
+        .replaceAll(RegExp(r'[^0-9a-zA-Z._\-\u4e00-\u9fff]'), '_');
+    final base = safe.isEmpty ? 'document' : safe;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final file = File('${folder.path}/${stamp}_${++_docPreviewSeq}_$base');
+    await file.writeAsBytes(bytes, flush: true);
+    return file.path;
+  } catch (e) {
+    logIgnored(e);
+    return null;
+  }
+}
+
+Future<bool> docPreviewExists(String path) async {
+  if (path.isEmpty) return false;
+  try {
+    return await File(path).exists();
+  } catch (_) {
+    return false;
+  }
+}
+
 /// 拍照 / 相册选图：交给 image_picker 处理各 ROM 兼容（Android 13+ 系统照片
 /// 选择器、ACTION_IMAGE_CAPTURE、EXIF 方向纠正与缩放压缩），
 /// 替代自研 FileProvider 拍照链路（部分机型报「读取图片失败」）。
@@ -89,6 +133,22 @@ Future<String?> pickImage(String source) async {
     return await _encodeImageFile(f);
   } on PlatformException catch (e) {
     // 连续快速点击时插件可能报 already_active：视为取消，不提示
+    if (e.code == 'already_active') return null;
+    rethrow;
+  }
+}
+
+/// 相册选图并识别其中的二维码（备份扫码导入用）：
+/// 不能复用 pickImage——它会把图片压到 1280 宽并重新编码，屏幕上拍/截的小二维码
+/// 经压缩后常常识别失败；这里读原图字节直接交给原生识别。
+Future<String?> pickQrImage() async {
+  try {
+    final f = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (f == null) return null;
+    final bytes = await f.readAsBytes();
+    if (bytes.isEmpty) return null;
+    return await Native.decodeQrFromImage(bytes);
+  } on PlatformException catch (e) {
     if (e.code == 'already_active') return null;
     rethrow;
   }
@@ -122,11 +182,113 @@ Future<List<String>> pickMultiImages() async {
   }
 }
 
-Future<String?> exportFile(String name, String content) =>
-    Native.exportFile(name, content);
+/// 桌面端（Windows / macOS / Linux）没有 Android 原生通道，
+/// 文件选择与导入导出改走官方 file_selector 插件（各平台原生文件对话框）。
+bool get _isDesktop =>
+    Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-Future<PickedDoc?> pickDocument() => Native.pickDocument();
+Future<String?> exportFile(String name, String content) async {
+  if (!_isDesktop) return Native.exportFile(name, content);
+  final loc = await fs.getSaveLocation(
+    suggestedName: name,
+    acceptedTypeGroups: const [
+      fs.XTypeGroup(label: 'JSON 文件', extensions: ['json']),
+    ],
+  );
+  if (loc == null) return null;
+  var path = loc.path;
+  if (!path.toLowerCase().endsWith('.json')) path = '$path.json';
+  await File(path).writeAsString(content, flush: true);
+  return path;
+}
 
-Future<String?> importFile() => Native.importFile();
+Future<PickedDoc?> pickDocument() async {
+  if (!_isDesktop) return Native.pickDocument();
+  final f = await fs.openFile();
+  if (f == null) return null;
+  final bytes = await f.readAsBytes();
+  if (bytes.isEmpty) return null;
+  final name = f.name.trim().isEmpty ? 'document' : f.name.trim();
+  return PickedDoc(name, bytes);
+}
+
+Future<String?> importFile() async {
+  if (!_isDesktop) return Native.importFile();
+  final f = await fs.openFile(
+    acceptedTypeGroups: const [
+      fs.XTypeGroup(label: 'JSON 备份文件', extensions: ['json']),
+    ],
+  );
+  if (f == null) return null;
+  return await f.readAsString();
+}
 
 Future<bool> downloadImageBytes(String name, Uint8List bytes) async => false;
+
+/// 自动备份目录（应用私有 filesDir/autobackups；测试下按 isolate 隔离，避免串用其它用例的备份）
+Future<Directory> _autoBackupDir() async {
+  var dir = await Native.filesDir();
+  if (dir.isEmpty) dir = Directory.systemTemp.path;
+  final sub = _testRunTag.isEmpty ? 'autobackups' : 'autobackups_$_testRunTag';
+  final d = Directory('$dir/$sub');
+  if (!await d.exists()) await d.create(recursive: true);
+  return d;
+}
+
+Future<String?> writeAutoBackup(String name, String content) async {
+  try {
+    final d = await _autoBackupDir();
+    final safe = name.replaceAll(RegExp(r'[^0-9a-zA-Z._\-\u4e00-\u9fff]'), '_');
+    final f = File('${d.path}/$safe');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(content, flush: true);
+    try {
+      await tmp.rename(f.path);
+    } catch (_) {
+      await f.writeAsString(content, flush: true);
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (e) { logIgnored(e); }
+    }
+    // 只保留最近 8 份自动备份，避免长期占用空间
+    try {
+      final all = await d.list().where((e) => e is File && e.path.endsWith('.json')).toList();
+      all.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      for (final e in all.skip(8)) {
+        try { await e.delete(); } catch (_) {}
+      }
+    } catch (_) {}
+    return f.path;
+  } catch (e) {
+    logIgnored(e);
+    return null;
+  }
+}
+
+Future<List<String>> listAutoBackups() async {
+  try {
+    final d = await _autoBackupDir();
+    final all = await d.list().where((e) => e is File && e.path.endsWith('.json')).toList();
+    all.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+    return [for (final e in all) e.path];
+  } catch (_) {
+    return const [];
+  }
+}
+
+Future<String?> readAutoBackup(String path) async {
+  try {
+    final f = File(path);
+    if (!await f.exists()) return null;
+    return await f.readAsString();
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> deleteAutoBackup(String path) async {
+  try {
+    final f = File(path);
+    if (await f.exists()) await f.delete();
+  } catch (e) { logIgnored(e); }
+}

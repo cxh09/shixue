@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../chat.dart';
@@ -119,6 +120,16 @@ class _AskTabState extends State<AskTab> {
   String _headerSig = '';
   Widget? _cachedComposer;
   String _composerSig = '';
+
+  /// 底部悬浮输入区（含免责声明）的实时高度，用于给消息列表留出底部内边距
+  double _bottomH = 0;
+
+  void _onBottomSize(Size s) {
+    if (!mounted) return;
+    final h = s.height;
+    if ((h - _bottomH).abs() < 0.5) return;
+    setState(() => _bottomH = h);
+  }
 
   /// 加号面板与底部 Tab 栏状态联动：面板展开时底栏收起
   void _setPanel(bool open) {
@@ -264,7 +275,7 @@ class _AskTabState extends State<AskTab> {
   void _syncThemeKey(AppState app) {
     final key =
         '${app.accent.hex.value}|${C.dark}|${app.devMode}|'
-        '${app.settings.imeEnabled}|${app.demoMode}';
+        '${app.settings.imeEnabled}|${app.demoMode}|${app.settings.perfMode}';
     if (key == _themeKey) return;
     _themeKey = key;
     _clearMessageCache();
@@ -526,6 +537,8 @@ class _AskTabState extends State<AskTab> {
       ..write('|')
       ..write(app.devMode)
       ..write('|')
+      ..write(app.settings.perfMode)
+      ..write('|')
       ..write(app.pcActive)
       ..write('|')
       ..write(app.phoneSyncActive)
@@ -742,13 +755,16 @@ class _AskTabState extends State<AskTab> {
 
   Widget _buildHeader(AppState app, Accent accent) {
     final key =
-        '${accent.hex.value}|${C.dark}|${app.pcActive}|${app.phoneSyncActive}';
+        '${accent.hex.value}|${C.dark}|${app.pcActive}|${app.phoneSyncActive}|${C.perfMode}';
     if (_cachedHeader != null && _headerSig == key) return _cachedHeader!;
     _headerSig = key;
-    _cachedHeader = MHead(
-      // 答疑页顶栏玻璃由 Stack 统一绘制（覆盖状态栏 + 标题栏）
-      glass: false,
-      left: RoundBtn(
+    // 四个主 Tab 共用的顶部栏组件：与底部 Tab 栏同款悬浮磨砂胶囊 + 同参数玻璃带
+    // （GlassVeil + GlassCapsule）。答疑页多出左侧「任务列表」与右侧手机联动/新对话。
+    _cachedHeader = TabTopBar(
+      key: const ValueKey('ask-top-bar'),
+      capsuleKey: const ValueKey('ask-top-capsule'),
+      title: '答疑',
+      leading: RoundBtn(
         icon: LucideIcons.menu,
         tooltip: '任务列表',
         onTap: () {
@@ -756,16 +772,15 @@ class _AskTabState extends State<AskTab> {
           app.touch();
         },
       ),
-      title: '答疑',
-      right: Row(
+      trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 电脑模式：答疑页直接可弹出「手机联动」二维码，随时把手机上的图/文同步到输入区
+          // 电脑模式：手机联动服务常驻，点按钮显示二维码；关闭窗口不会断开连接
           if (app.pcActive) ...[
             RoundBtn(
               key: const ValueKey('ask-phone-sync'),
               icon: LucideIcons.smartphone,
-              tooltip: app.phoneSyncActive ? '手机联动进行中' : '手机联动',
+              tooltip: app.phoneSyncActive ? '手机联动服务已开启' : '手机联动',
               color: app.phoneSyncActive ? accent.hex : null,
               bg: app.phoneSyncActive ? accent.a(0.14) : null,
               semanticLabel: '手机联动',
@@ -792,111 +807,123 @@ class _AskTabState extends State<AskTab> {
     required bool showPanel,
     required bool listening,
   }) {
-    return Container(
-      color: C.bg,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (app.ask.pendingImages.isNotEmpty ||
-                    app.ask.pendingDocs.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4, bottom: 8),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        for (var i = 0; i < app.ask.pendingImages.length; i++)
-                          _pending(app, app.ask.pendingImages[i], i),
-                        for (var i = 0; i < app.ask.pendingDocs.length; i++)
-                          _pendingDoc(app, app.ask.pendingDocs[i], i),
-                      ],
-                    ),
-                  ),
-                // 大卡片输入框：上方多行文本区，下方工具栏（语音 / 模型 / 加号 / 发送）
-                Container(
-                  decoration: BoxDecoration(
-                    color: C.composer,
-                    borderRadius: BorderRadius.circular(26),
-                    border: Border.all(color: C.line),
-                    boxShadow: C.dark
-                        ? null
-                        : const [
-                            BoxShadow(
-                              color: Color(0x12000000),
-                              blurRadius: 18,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+    // 不铺不透明底色：输入区整体透明，外层 ask-bottom-glass 渐变毛玻璃
+    // 才能作用到免责声明与输入框四周，输入框本身也带半透明磨砂底 + 模糊。
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (app.ask.pendingImages.isNotEmpty ||
+                  app.ask.pendingDocs.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 8),
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        child: PlainInput(
-                          controller: _input,
-                          focusNode: _focus,
-                          hint: listening ? '正在聆听…' : '发消息…',
-                          onSubmitted: (_) {
-                            _closePanel();
-                            app.sendAsk();
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 2, 10, 8),
-                        child: Row(
-                          children: [
-                            HoldToTalk(
-                              app,
-                              'ask',
-                              width: 40,
-                              height: 40,
-                              iconSize: 22,
-                            ),
-                            const SizedBox(width: 2),
-                            const Spacer(),
-                            _addButton(showPanel),
-                            const SizedBox(width: 8),
-                            _sendButton(app, accent),
-                          ],
-                        ),
-                      ),
+                      for (var i = 0; i < app.ask.pendingImages.length; i++)
+                        _pending(app, app.ask.pendingImages[i], i),
+                      for (var i = 0; i < app.ask.pendingDocs.length; i++)
+                        _pendingDoc(app, app.ask.pendingDocs[i], i),
                     ],
                   ),
                 ),
-              ],
-            ),
+              // 大卡片输入框：上方多行文本区，下方工具栏（语音 / 模型 / 加号 / 发送）。
+              // 与底部 Tab 栏胶囊同款的磨砂材质：半透明底 + 真实模糊，背后
+              // 滚动的消息内容透出来被高斯模糊（性能模式自动降级为半透明底）。
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: C.dark
+                      ? null
+                      : const [
+                          BoxShadow(
+                            color: Color(0x12000000),
+                            blurRadius: 18,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(26),
+                  child: GlassBlur(
+                    sigma: 3,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: glassCapsuleFill(),
+                        borderRadius: BorderRadius.circular(26),
+                        border: Border.all(color: C.line),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                            child: PlainInput(
+                              controller: _input,
+                              focusNode: _focus,
+                              hint: listening ? '正在聆听…' : '发消息…',
+                              onSubmitted: (_) {
+                                _closePanel();
+                                app.sendAsk();
+                              },
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(6, 2, 10, 8),
+                            child: Row(
+                              children: [
+                                HoldToTalk(
+                                  app,
+                                  'ask',
+                                  width: 40,
+                                  height: 40,
+                                  iconSize: 22,
+                                ),
+                                const SizedBox(width: 2),
+                                const Spacer(),
+                                _addButton(showPanel),
+                                const SizedBox(width: 8),
+                                _sendButton(app, accent),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          // 微信式加号面板：在输入栏正下方展开，消息区被向上压缩
-          AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: showPanel
-                ? AddGridPanel(
-                    actions: askAddActions(app.pcActive),
-                    onPick: (s) {
-                      _closePanel();
-                      if (s == 'doc') {
-                        app.pickAskDoc();
-                      } else if (s == 'phone') {
-                        app.openPhoneSync();
-                      } else {
-                        app.pickAskImage(source: s);
-                      }
-                    },
-                  )
-                : const SizedBox(width: double.infinity, height: 0),
-          ),
-        ],
-      ),
+        ),
+        // 微信式加号面板：在输入栏正下方展开，消息区被向上压缩
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: showPanel
+              ? AddGridPanel(
+                  actions: askAddActions(app.pcActive),
+                  onPick: (s) {
+                    _closePanel();
+                    if (s == 'doc') {
+                      app.pickAskDoc();
+                    } else if (s == 'phone') {
+                      app.openPhoneSync();
+                    } else {
+                      app.pickAskImage(source: s);
+                    }
+                  },
+                )
+              : const SizedBox(width: double.infinity, height: 0),
+        ),
+      ],
     );
   }
 
@@ -1005,7 +1032,7 @@ class _AskTabState extends State<AskTab> {
         '${app.ask.asking}|${app.ask.pendingImages.length}:'
         '${app.ask.pendingImages.fold<int>(0, (h, s) => h ^ s.hashCode)}|'
         '$showPanel|$listening|'
-        '${app.settings.imeEnabled}|${accent.hex.value}|${C.dark}|'
+        '${app.settings.imeEnabled}|${accent.hex.value}|${C.dark}|${C.perfMode}|'
         '${app.pcActive}|${app.phoneSyncActive}|'
         '${app.settings.llmModel}|'
         '${app.ask.pendingDocs.map((d) => '${d.name}:${d.uploading}:${d.fileId}').join(';')}';
@@ -1052,188 +1079,212 @@ class _AskTabState extends State<AskTab> {
                 constraints.maxWidth > kSheetMaxWidth
             ? (constraints.maxWidth - kSheetMaxWidth) / 2
             : 0.0;
-        // 顶栏玻璃向上覆盖状态栏一整段；消息列表同步从状态栏背后铺开，
-        // 但仍用上内边距把首行留在原标题栏下方，不遮挡正文。
-        // SafeArea 会移除子树里的 MediaQuery.padding.top，故从 View 读真实状态栏高度。
-        final view = View.maybeOf(context);
-        final topPad = view != null
-            ? view.padding.top / view.devicePixelRatio
-            : 0.0;
+        // 答疑页布局：消息列表铺满整个内容区（上到状态栏背后、下到底部 Tab 栏背后），
+        // 底部输入区为悬浮毛玻璃浮层：消息内容可从状态栏、胶囊四周、
+        // 输入框与底栏背后穿过；首屏顶部用内边距让出状态栏 + 顶栏胶囊。
+        final topPad = statusBarInset(context);
+        final barInset = TabBarInset.of(context);
+        final listBottom = 14 + _bottomH + barInset;
         return Stack(
           children: [
-            Column(
-              children: [
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        top: -topPad,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: DrawerSwipeArea(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onTap: _closePanel,
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: (n) {
-                                // 只在用户手势或惯性滚动时更新跟随状态：
-                                // 离开底部即停止自动跟随，回到底部附近则恢复
-                                if (n is ScrollUpdateNotification &&
-                                    n.dragDetails != null) {
-                                  _pinBottomTicks = 0;
+            Positioned.fill(
+              child: ClipRect(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: DrawerSwipeArea(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: _closePanel,
+                          child: NotificationListener<ScrollNotification>(
+                            onNotification: (n) {
+                              // 只在用户手势或惯性滚动时更新跟随状态：
+                              // 离开底部即停止自动跟随，回到底部附近则恢复
+                              if (n is ScrollUpdateNotification &&
+                                  n.dragDetails != null) {
+                                _pinBottomTicks = 0;
+                              }
+                              if ((n is ScrollUpdateNotification &&
+                                      n.dragDetails != null) ||
+                                  n is ScrollEndNotification) {
+                                _stickBottom = _nearBottom();
+                                _updateToBottom();
+                              }
+                              return false;
+                            },
+                            child: ListView.builder(
+                              controller: _scroll,
+                              cacheExtent: (app.ask.asking || !_expandAllCards)
+                                  ? null
+                                  : _allCardsCacheExtent,
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: EdgeInsets.fromLTRB(
+                                16 + side,
+                                topPad + (tinyH ? 6 : kTabTopBarHeight + 6),
+                                16 + side,
+                                listBottom,
+                              ),
+                              // ListView.builder：惰性构建可视范围外不挂载，
+                              // 配合每项 RepaintBoundary，在 Impeller 无光栅缓存的
+                              // 环境下减少滚动时的重绘范围。
+                              itemCount:
+                                  msgs.length +
+                                  (app.needsSetup ? 1 : 0) +
+                                  (app.ask.inputError.isNotEmpty ? 1 : 0) +
+                                  (msgs.length <= 1 ? 1 : 0),
+                              itemBuilder: (context, index) {
+                                var i = index;
+                                if (app.needsSetup) {
+                                  if (i == 0) return SetupBanner(app);
+                                  i--;
                                 }
-                                if ((n is ScrollUpdateNotification &&
-                                        n.dragDetails != null) ||
-                                    n is ScrollEndNotification) {
-                                  _stickBottom = _nearBottom();
-                                  _updateToBottom();
-                                }
-                                return false;
-                              },
-                              child: ListView(
-                                controller: _scroll,
-                                cacheExtent:
-                                    (app.ask.asking || !_expandAllCards)
-                                    ? null
-                                    : _allCardsCacheExtent,
-                                keyboardDismissBehavior:
-                                    ScrollViewKeyboardDismissBehavior.onDrag,
-                                // 顶栏改为悬浮在消息列表之上：列表从顶部铺满，
-                                // 用上内边距留出与原来一致的起始位置，滚动时内容
-                                // 可进入顶栏下方并透出渐变毛玻璃。
-                                padding: EdgeInsets.fromLTRB(
-                                  16 + side,
-                                  topPad + (tinyH ? 6 : 62),
-                                  16 + side,
-                                  14,
-                                ),
-                                children: [
-                                  if (app.needsSetup) SetupBanner(app),
-                                  if (app.ask.inputError.isNotEmpty)
-                                    InputErrorNote(
+                                if (app.ask.inputError.isNotEmpty) {
+                                  if (i == 0) {
+                                    return InputErrorNote(
                                       app.ask.inputError,
                                       title: '无法辨认图片内容',
                                       onDismiss: () {
                                         app.ask.inputError = '';
                                         app.touch();
                                       },
-                                    ),
-                                  for (var i = 0; i < msgs.length; i++)
-                                    _cachedMsg(app, i),
-                                  if (msgs.length <= 1) _suggests(app),
-                                ],
-                              ),
+                                    );
+                                  }
+                                  i--;
+                                }
+                                if (i < msgs.length) {
+                                  // Impeller 没有光栅缓存，滚动时整棵绘制列表逐帧重放；
+                                  // 给每条消息单独包 RepaintBoundary，滚动/局部变更时
+                                  // 未变化的兄弟层可以复用上一帧的 layer，不必整页重录。
+                                  return RepaintBoundary(
+                                    key: ObjectKey(msgs[i]),
+                                    child: _cachedMsg(app, i),
+                                  );
+                                }
+                                return _suggests(app);
+                              },
                             ),
                           ),
                         ),
                       ),
-                      // 回到最新消息：悬浮在消息区底部居中，距底部较远时淡入
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 10,
-                        child: Center(
-                          child: ValueListenableBuilder<bool>(
-                            valueListenable: _showToBottom,
-                            builder: (context, show, _) {
-                              return IgnorePointer(
-                                ignoring: !show,
-                                child: AnimatedOpacity(
-                                  opacity: show ? 1 : 0,
+                    ),
+                    // 回到最新消息：悬浮在输入区上方居中，距底部较远时淡入
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: _bottomH + barInset + 10,
+                      child: Center(
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _showToBottom,
+                          builder: (context, show, _) {
+                            return IgnorePointer(
+                              ignoring: !show,
+                              child: AnimatedOpacity(
+                                opacity: show ? 1 : 0,
+                                duration: const Duration(milliseconds: 160),
+                                curve: Curves.easeOut,
+                                child: AnimatedScale(
+                                  scale: show ? 1 : 0.86,
                                   duration: const Duration(milliseconds: 160),
                                   curve: Curves.easeOut,
-                                  child: AnimatedScale(
-                                    scale: show ? 1 : 0.86,
-                                    duration: const Duration(milliseconds: 160),
-                                    curve: Curves.easeOut,
-                                    child: Semantics(
-                                      button: true,
-                                      label: '回到底部',
-                                      child: GestureDetector(
-                                        key: const ValueKey('ask-to-bottom'),
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: _jumpToBottom,
-                                        child: Container(
-                                          width: 44,
-                                          height: 44,
-                                          alignment: Alignment.center,
-                                          decoration: BoxDecoration(
-                                            color: C.card,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: C.lineSoft,
-                                              width: 0.8,
+                                  child: Semantics(
+                                    button: true,
+                                    label: '回到底部',
+                                    child: GestureDetector(
+                                      key: const ValueKey('ask-to-bottom'),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _jumpToBottom,
+                                      child: Container(
+                                        width: 44,
+                                        height: 44,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          color: C.card,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: C.lineSoft,
+                                            width: 0.8,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(
+                                              color: Color(0x24000000),
+                                              blurRadius: 14,
+                                              offset: Offset(0, 4),
                                             ),
-                                            boxShadow: const [
-                                              BoxShadow(
-                                                color: Color(0x24000000),
-                                                blurRadius: 14,
-                                                offset: Offset(0, 4),
-                                              ),
-                                            ],
-                                          ),
-                                          child: Icon(
-                                            LucideIcons.chevronDown,
-                                            size: 22,
-                                            color: C.strong,
-                                          ),
+                                          ],
+                                        ),
+                                        child: Icon(
+                                          LucideIcons.chevronDown,
+                                          size: 22,
+                                          color: C.strong,
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            );
+                          },
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (!compactH) const AiDisclaimer(),
-                MaxWidthFrame(
-                  maxWidth: kSheetMaxWidth,
-                  child: _cachedComposerWidget(
-                    context,
-                    app,
-                    accent,
-                    showPanel: showPanel,
-                    listening: listening,
-                  ),
-                ),
-              ],
+              ),
             ),
-            // 顶部渐变毛玻璃：从屏幕顶边覆盖「状态栏 + 56px 标题栏」，
-            // 在标题栏下沿渐隐为 0，不侵入正文首行；滚动内容在其后真实高斯模糊。
-            if (!tinyH) ...[
-              Positioned(
-                top: -topPad,
-                left: 0,
-                right: 0,
-                height: topPad + 56,
-                child: IgnorePointer(
-                  child: GlassVeil(
-                    key: const ValueKey('ask-top-glass'),
-                    tint: C.dark ? C.fill : C.card,
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    opacity: 0.62,
-                    blur: 22,
-                    steps: 8,
-                  ),
+            // 底部悬浮毛玻璃输入区（含免责声明）：与底栏同款灰底渐变毛玻璃，
+            // 滚动内容穿透到浮层背后被模糊；bottom 让出实时可见的底部 Tab 栏。
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: barInset,
+              child: _MeasureSize(
+                onChange: _onBottomSize,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: GlassVeil(
+                          key: const ValueKey('ask-bottom-glass'),
+                          tint: C.dark ? C.fill : C.card,
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          opacity: 0.55,
+                          blur: 3,
+                          steps: 6,
+                          opaque: false,
+                        ),
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!compactH) const AiDisclaimer(),
+                        MaxWidthFrame(
+                          maxWidth: kSheetMaxWidth,
+                          child: _cachedComposerWidget(
+                            context,
+                            app,
+                            accent,
+                            showPanel: showPanel,
+                            listening: listening,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
+            ),
+            // 顶部悬浮胶囊栏（四个主 Tab 共用 TabTopBar）：悬浮在状态栏下方，
+            // 胶囊之外的区域保持透明，滚动内容可直接延伸到状态栏背后。
+            if (!tinyH)
               Positioned(
-                top: 0,
+                top: topPad,
                 left: 0,
                 right: 0,
-                child: MaxWidthFrame(
-                  maxWidth: kSheetMaxWidth,
-                  child: _buildHeader(app, accent),
-                ),
+                child: _buildHeader(app, accent),
               ),
-            ],
           ],
         );
       },
@@ -1749,5 +1800,40 @@ class _BottomAnchorPosition extends ScrollPositionWithSingleContext {
       return false;
     }
     return super.correctForNewDimensions(oldPosition, newPosition);
+  }
+}
+
+/// 量测子树尺寸并在布局后回调（不参与绘制）：用于获取底部输入浮层的实时高度，
+/// 供消息列表计算底部内边距，避免最后一条消息被输入区/底栏遮住。
+class _MeasureSize extends SingleChildRenderObjectWidget {
+  final ValueChanged<Size> onChange;
+  const _MeasureSize({required this.onChange, required Widget child})
+    : super(child: child);
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureSize(onChange);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeasureSize renderObject,
+  ) {
+    renderObject.onChange = onChange;
+  }
+}
+
+class _RenderMeasureSize extends RenderProxyBox {
+  ValueChanged<Size> onChange;
+  Size? _last;
+  _RenderMeasureSize(this.onChange);
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final s = size;
+    if (_last == s) return;
+    _last = s;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onChange(s));
   }
 }

@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/main.dart';
+import 'package:shixue_ai/overlays.dart';
 import 'package:shixue_ai/state.dart';
 import 'package:shixue_ai/tabs/mine.dart';
 import 'package:shixue_ai/theme.dart';
@@ -26,6 +28,8 @@ Future<AppState> _boot(WidgetTester tester) async {
 }
 
 void main() {
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+
   testWidgets('除底部弹层外：页面滚动使用 iOS 回弹并移除 Android 边缘拉伸',
       (WidgetTester tester) async {
     final app = await _boot(tester);
@@ -141,5 +145,56 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(state.position.pixels, 0);
+  });
+
+  testWidgets('桌面端设置页使用夹紧滚动：触控板滑动不会越界回弹卡回底部',
+      (WidgetTester tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final app = AppState();
+    await tester.pumpWidget(ShixueApp(app));
+    await tester.pump(const Duration(milliseconds: 350));
+    app.openSheet('settings');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    final pageScrollable = find.descendant(
+      of: find.byType(SheetPage),
+      matching: find.byType(Scrollable),
+    ).first;
+    final state = tester.state<ScrollableState>(pageScrollable);
+    final pos = state.position;
+    expect(_hasPhysics<ClampingScrollPhysics>(pos.physics), isTrue);
+    expect(_hasPhysics<BouncingScrollPhysics>(pos.physics), isFalse);
+    expect(pos.maxScrollExtent, greaterThan(0));
+
+    // 在底部继续大幅上划：始终夹紧在底部，不产生越界拉伸与回弹
+    final center = tester.getCenter(pageScrollable);
+    final g = await tester.startGesture(center);
+    for (var i = 0; i < 6; i++) {
+      await g.moveBy(const Offset(0, -50));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(pos.pixels, lessThanOrEqualTo(pos.maxScrollExtent + 0.01));
+      expect(pos.pixels, greaterThanOrEqualTo(0));
+    }
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(pos.pixels, closeTo(pos.maxScrollExtent, 0.5));
+
+    // 从底部反向滑动：可以直接离开底部，不会被拽回
+    final g2 = await tester.startGesture(center);
+    for (var i = 0; i < 4; i++) {
+      await g2.moveBy(const Offset(0, 25));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(pos.pixels, lessThan(pos.maxScrollExtent));
+    }
+    await g2.up();
+    await tester.pumpAndSettle();
+    expect(pos.pixels, lessThan(pos.maxScrollExtent - 10));
+    app.dispose();
+    debugDefaultTargetPlatformOverride = null;
   });
 }

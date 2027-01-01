@@ -1,5 +1,3 @@
-import 'safe_log.dart';
-
 /// 隐藏 WebView / iframe 卡片内的竖向滚动条（内容与交互仍可正常滚动）。
 /// 幂等注入，重复调用不会叠加多个样式块。
 String injectHideScrollbarCss(String html) {

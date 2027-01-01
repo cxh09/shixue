@@ -17,30 +17,20 @@ void main() {
     expect(int.parse(m.group(2)!), greaterThan(0));
   });
 
-  test('保留上限档位：Settings 序列化往返稳定，非法值回落到合法档位', () {
+  test('旧备份里的保留上限字段被忽略，设置不再包含上限项', () {
     final s = Settings();
-    expect(s.historyLimit, 20);
-    expect(s.sessionLimit, 30);
-    expect(s.favLimit, 50);
+    final json = s.toJson();
+    expect(json.containsKey('sessionLimit'), isFalse);
+    expect(json.containsKey('favLimit'), isFalse);
+    expect(json.containsKey('historyLimit'), isFalse);
 
-    s.historyLimit = 100;
-    s.sessionLimit = 50;
-    s.favLimit = 20;
-    final back = Settings.fromJson(s.toJson());
-    expect(back.historyLimit, 100);
-    expect(back.sessionLimit, 50);
-    expect(back.favLimit, 20);
-
-    // 非法 / 缺省值钳到最近档位或默认值
-    expect(
-      Settings.fromJson({'historyLimit': 33}).historyLimit,
-      anyOf(20, 50),
-    );
-    expect(
-      Settings.fromJson({'historyLimit': 9999}).historyLimit,
-      100,
-    );
-    expect(Settings.fromJson({'sessionLimit': -1}).sessionLimit, 10);
-    expect(Settings.fromJson({'favLimit': 'oops'}).favLimit, 50);
+    final legacy = Settings.fromJson({
+      'sessionLimit': 10,
+      'favLimit': 20,
+      'historyLimit': 30,
+    });
+    expect(legacy.toJson().containsKey('sessionLimit'), isFalse);
+    expect(legacy.toJson().containsKey('favLimit'), isFalse);
+    expect(legacy.toJson().containsKey('historyLimit'), isFalse);
   });
 }

@@ -129,9 +129,20 @@ const _Pal _light = _Pal(
 
 class C {
   static bool dark = true;
+
+  /// 性能模式：开启后跳过高斯模糊背景滤镜（BackdropFilter），改用纯渐变遮罩
+  static bool perfMode = true;
+
+  /// 强制横屏：默认关闭；开启后退出沉浸页也按此恢复横屏方向
+  static bool forceLandscape = false;
+
+  /// 强制竖屏：默认关闭；与强制横屏互斥，开启后退出沉浸页也按此恢复竖屏方向
+  static bool forcePortrait = false;
+
   static _Pal get _p => dark ? _dark : _light;
 
   static void setDark(bool v) => dark = v;
+  static void setPerfMode(bool v) => perfMode = v;
 
   static Color get bg => _p.bg;
   static Color get card => _p.card;
@@ -534,14 +545,30 @@ ThemeData applyTDesignTheme(ThemeData base, {required bool dark}) {
   return base.mergeExtension<TThemeData>(token);
 }
 
-/// 全局滚动行为：除底部弹层外，全站滚动区域统一使用 iOS 风格回弹（bounce），
+/// 全局滚动行为：移动端使用 iOS 风格回弹（bounce），桌面端使用边界夹紧滚动；
 /// 同时去掉 Android 默认的拉伸/荧光边缘提示，避免两种反馈叠加。
+///
+/// 桌面端（Windows / macOS / Linux）的触控板与滚轮滚动不应产生越界橡皮筋：
+/// 回弹物理在贴近边界时会被小幅滑动拉出边界再弹回，表现为「滑一点又直接卡回
+/// 底部/顶部」。桌面端改用夹紧滚动，与 Flutter 各桌面平台默认行为一致。
+bool isDesktopPlatform(TargetPlatform platform) =>
+    platform == TargetPlatform.windows ||
+    platform == TargetPlatform.macOS ||
+    platform == TargetPlatform.linux;
+
 class AppScrollBehavior extends MaterialScrollBehavior {
   const AppScrollBehavior();
 
   @override
   ScrollPhysics getScrollPhysics(BuildContext context) {
-    return const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+    if (isDesktopPlatform(getPlatform(context))) {
+      return const ClampingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      );
+    }
+    return const BouncingScrollPhysics(
+      parent: AlwaysScrollableScrollPhysics(),
+    );
   }
 
   @override

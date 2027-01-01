@@ -7,12 +7,6 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-String _themeLabel(String theme) => theme == 'light'
-    ? '浅色'
-    : theme == 'system'
-    ? '跟随系统'
-    : '深色';
-
 class MineTab extends StatelessWidget {
   final AppState app;
   const MineTab(this.app, {Key? key}) : super(key: key);
@@ -69,7 +63,6 @@ class MineTab extends StatelessWidget {
             key: const ValueKey('model-entry-row'),
             icon: LucideIcons.keyRound,
             title: '模型接入',
-            value: app.settings.statusLabel,
             trailing: LucideIcons.chevronRight,
             ripple: true,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -83,7 +76,6 @@ class MineTab extends StatelessWidget {
           ListRow(
             icon: LucideIcons.keyboard,
             title: '输入法',
-            value: app.settings.imeEnabled ? '内置输入法' : '系统键盘',
             trailing: LucideIcons.chevronRight,
             ripple: true,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -98,8 +90,6 @@ class MineTab extends StatelessWidget {
             key: const ValueKey('appearance-row'),
             icon: LucideIcons.palette,
             title: '外观选项',
-            value:
-                '${_themeLabel(app.settings.theme)} · ${fontScaleLabel(app.settings.fontScale)}',
             trailing: LucideIcons.chevronRight,
             ripple: true,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -110,8 +100,9 @@ class MineTab extends StatelessWidget {
             child: Divider1(),
           ),
           ListRow(
+            key: const ValueKey('storage-entry-row'),
             icon: LucideIcons.hardDrive,
-            title: '数据备份',
+            title: '储存空间',
             trailing: LucideIcons.chevronRight,
             ripple: true,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -166,17 +157,18 @@ class MineTab extends StatelessWidget {
       ),
     );
 
-    // 内容列宽与「个人资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称
+    // 内容列宽与「个人资料」等设置页一致（kSheetMaxWidth = 720），左右留白对称；
+    // 内容铺满全屏（可滚动到状态栏背后），顶栏胶囊悬浮在状态栏下方。
+    final topPad = statusBarInset(context);
     return MaxWidthFrame(
       maxWidth: kSheetMaxWidth,
-      child: Column(
+      child: Stack(
         children: [
-          const SimpleHead('我的'),
-          Expanded(
+          Positioned.fill(
             child: ListView(
               padding: EdgeInsets.fromLTRB(
                 16,
-                4,
+                topPad + kTabTopBarHeight + 4,
                 16,
                 8 + BottomBarSpace.of(context),
               ),
@@ -194,6 +186,12 @@ class MineTab extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          Positioned(
+            top: topPad,
+            left: 0,
+            right: 0,
+            child: const TabTopBar(key: ValueKey('mine-top-bar'), title: '我的'),
           ),
         ],
       ),
