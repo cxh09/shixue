@@ -360,10 +360,8 @@ const double kTabTopBarHeight = 66;
 /// 四个主 Tab 统一的顶部栏：与答疑（对话）页同款的悬浮毛玻璃胶囊。
 /// - 毛玻璃区域仅限胶囊本体，不再铺满整条顶栏（状态栏、胶囊四周保持页面底色/内容，
 ///   不做任何遮罩或模糊）；
-/// - 胶囊默认是顶部专用 `GlassCapsule`：左右 24 边距、高 56、圆角 28、
-///   半透明磨砂底 + 高斯模糊（与底栏同款毛玻璃，跟随「外观效果」开关）；
-///   [frosted] 传 false 时改用不透明实色底（答疑页：Android WebView 无法参与
-///   BackdropFilter，半透明会透出网页白底）+ 深色细描边 + GlassHalo；
+/// - 胶囊是顶部专用 `GlassCapsule`：左右 24 边距、高 56、圆角 28、
+///   半透明磨砂底 + 高斯模糊（与底栏/输入框同一套参数，跟随「外观效果」开关）；
 /// - 内部固定「左按钮 + 居中标题 + 右按钮」，标题不拦截手势。
 /// 竖直方向只需占用 [kTabTopBarHeight]，水平方向自动跟随安全区与宽屏限宽。
 class TabTopBar extends StatelessWidget {
@@ -372,16 +370,12 @@ class TabTopBar extends StatelessWidget {
   final Widget? trailing;
   final Key? capsuleKey;
 
-  /// true（默认）：半透明磨砂底 + GlassBlur 真毛玻璃；false：不透明实色底。
-  final bool frosted;
-
   const TabTopBar({
     Key? key,
     required this.title,
     this.leading,
     this.trailing,
     this.capsuleKey,
-    this.frosted = true,
   }) : super(key: key);
 
   @override
@@ -396,7 +390,6 @@ class TabTopBar extends StatelessWidget {
             padding: const EdgeInsets.only(top: kTabTopBarCapsuleTop),
             child: GlassCapsule(
               key: capsuleKey,
-              frosted: frosted,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -3246,28 +3239,17 @@ Color glassCapsuleFill() => C.dark
     ? (C.perfMode ? const Color(0xE61D1E23) : const Color(0xA81D1E23))
     : (C.perfMode ? const Color(0xF0FFFFFF) : const Color(0xC6FFFFFF));
 
-/// 顶部胶囊专用实色磨砂底：Android WebView 等平台视图无法参与
-/// Flutter 的 BackdropFilter 模糊，半透明底会把底下滚过的网页白底直接透出来，
-/// 因此带 WebView 的页面（答疑）顶部胶囊仍用不透明实色底。
-Color glassTopCapsuleFill() =>
-    C.dark ? const Color(0xFF1D1E23) : const Color(0xFFFFFFFF);
-
 /// 顶部悬浮毛玻璃胶囊（高 56、圆角 28、左右 24 边距）：
-/// 默认半透明磨砂底 + GlassBlur 高斯模糊（与底栏同款毛玻璃，跟随「外观效果」开关）；
-/// [frosted] 为 false 时改用不透明实色底 + 深色主题细描边（WebView 页面用）。
-/// 毛玻璃仅作用于胶囊本身，胶囊之外不铺任何玻璃遮罩。
+/// 半透明磨砂底 + GlassBlur 高斯模糊，与底部 Tab 栏 / 输入框同一套参数，
+/// 跟随「外观效果」开关。毛玻璃仅作用于胶囊本身，胶囊之外不铺任何玻璃遮罩。
 class GlassCapsule extends StatelessWidget {
   final Widget child;
   final double height;
-
-  /// true（默认）：半透明磨砂底 + 真毛玻璃；false：不透明实色底。
-  final bool frosted;
 
   const GlassCapsule({
     Key? key,
     required this.child,
     this.height = 56,
-    this.frosted = true,
   }) : super(key: key);
 
   @override
@@ -3276,21 +3258,18 @@ class GlassCapsule extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(28),
-        child: Builder(
-          builder: (context) {
-            final body = Container(
-              height: height,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: frosted ? glassCapsuleFill() : glassTopCapsuleFill(),
-                borderRadius: BorderRadius.circular(28),
-                border: C.dark ? Border.all(color: C.line) : null,
-              ),
-              child: child,
-            );
-            // 不透明底自身就能盖住 WebView，无需再做离屏模糊
-            return frosted ? GlassBlur(sigma: 3, child: body) : body;
-          },
+        child: GlassBlur(
+          sigma: 3,
+          child: Container(
+            height: height,
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: glassCapsuleFill(),
+              borderRadius: BorderRadius.circular(28),
+              border: C.dark ? Border.all(color: C.line) : null,
+            ),
+            child: child,
+          ),
         ),
       ),
     );
