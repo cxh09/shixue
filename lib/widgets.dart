@@ -362,6 +362,7 @@ const double kTabTopBarHeight = 66;
 ///   不做任何遮罩或模糊）；
 /// - 胶囊是顶部专用 `GlassCapsule`：左右 24 边距、高 56、圆角 28、
 ///   半透明磨砂底 + 高斯模糊（与底栏/输入框同一套参数，跟随「外观效果」开关）；
+///   [blur] 传 false 时改用 WebView 安全不透明底（浮在 WebView 内容之上时用）；
 /// - 内部固定「左按钮 + 居中标题 + 右按钮」，标题不拦截手势。
 /// 竖直方向只需占用 [kTabTopBarHeight]，水平方向自动跟随安全区与宽屏限宽。
 class TabTopBar extends StatelessWidget {
@@ -370,12 +371,16 @@ class TabTopBar extends StatelessWidget {
   final Widget? trailing;
   final Key? capsuleKey;
 
+  /// true（默认）：半透明磨砂底 + GlassBlur；false：WebView 安全不透明底。
+  final bool blur;
+
   const TabTopBar({
     Key? key,
     required this.title,
     this.leading,
     this.trailing,
     this.capsuleKey,
+    this.blur = true,
   }) : super(key: key);
 
   @override
@@ -390,6 +395,7 @@ class TabTopBar extends StatelessWidget {
             padding: const EdgeInsets.only(top: kTabTopBarCapsuleTop),
             child: GlassCapsule(
               key: capsuleKey,
+              blur: blur,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -3239,17 +3245,32 @@ Color glassCapsuleFill() => C.dark
     ? (C.perfMode ? const Color(0xE61D1E23) : const Color(0xA81D1E23))
     : (C.perfMode ? const Color(0xF0FFFFFF) : const Color(0xC6FFFFFF));
 
+/// WebView 安全底色：磨砂底 [glassCapsuleFill] 叠在页面底色上的等效不透明色。
+/// Android 上 WebView 是平台视图，无法参与 BackdropFilter 模糊，悬浮其上的
+/// 半透明底会让网页内容原样透出（只透明不模糊，观感破绽大），因此答疑页
+/// 浮在 WebView 内容之上的顶栏胶囊与输入框统一改用此不透明底。
+Color webviewGlassFill() {
+  // 与 glassCapsuleFill 同色调：把磨砂底按 alpha 混合进 C.bg 的结果取整
+  return C.dark ? const Color(0xFF191A1D) : const Color(0xFFFCFCFD);
+}
+
 /// 顶部悬浮毛玻璃胶囊（高 56、圆角 28、左右 24 边距）：
 /// 半透明磨砂底 + GlassBlur 高斯模糊，与底部 Tab 栏 / 输入框同一套参数，
 /// 跟随「外观效果」开关。毛玻璃仅作用于胶囊本身，胶囊之外不铺任何玻璃遮罩。
+/// [blur] 传 false 时（浮在 WebView 之上）改用不透明 [webviewGlassFill]，
+/// 跳过模糊——平台视图无法参与 BackdropFilter，半透明只会让网页内容原样透出。
 class GlassCapsule extends StatelessWidget {
   final Widget child;
   final double height;
+
+  /// true（默认）：半透明磨砂底 + 真毛玻璃；false：WebView 安全不透明底。
+  final bool blur;
 
   const GlassCapsule({
     Key? key,
     required this.child,
     this.height = 56,
+    this.blur = true,
   }) : super(key: key);
 
   @override
@@ -3258,18 +3279,15 @@ class GlassCapsule extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(28),
-        child: GlassBlur(
-          sigma: 3,
-          child: Container(
-            height: height,
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: glassCapsuleFill(),
-              borderRadius: BorderRadius.circular(28),
-              border: C.dark ? Border.all(color: C.line) : null,
-            ),
-            child: child,
+        child: Container(
+          height: height,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: blur ? glassCapsuleFill() : webviewGlassFill(),
+            borderRadius: BorderRadius.circular(28),
+            border: C.dark ? Border.all(color: C.line) : null,
           ),
+          child: blur ? GlassBlur(sigma: 3, child: child) : child,
         ),
       ),
     );

@@ -46,9 +46,9 @@ void main() {
     expect(capsuleRect.right, 390 - 24);
     expect(capsuleRect.top, 20 + kTabTopBarCapsuleTop);
     expect(
-      glassCapsuleFill().alpha,
-      lessThan(255),
-      reason: '顶栏胶囊与输入框共用同一套半透明磨砂底',
+      webviewGlassFill().alpha,
+      255,
+      reason: '答疑页浮在 WebView 之上：顶栏胶囊与输入框用不透明 WebView 安全底',
     );
     // 四个主 Tab 顶栏统一走同一个 TabTopBar（仅 GlassCapsule，无全宽玻璃带）
     for (final key in const ['home-top-bar', 'apps-top-bar', 'mine-top-bar']) {
@@ -96,11 +96,11 @@ void main() {
     // 关闭性能模式：顶栏与底栏各保留真毛玻璃模糊（核宽收敛到 <=3.5）
     app.setPerfMode(false);
     await tester.pump(const Duration(milliseconds: 200));
-    // 答疑页顶栏胶囊与输入框同款毛玻璃：恰好 1 层 BackdropFilter
-    final topBlurs = tester.widgetList<BackdropFilter>(
+    // 答疑页顶栏浮在 WebView 之上：无 BackdropFilter（blur:false）
+    expect(
       find.descendant(of: topBar, matching: find.byType(BackdropFilter)),
+      findsNothing,
     );
-    expect(topBlurs.length, 1);
     // 底栏唯一 1 层高斯模糊（全宽遮罩负责，外圈光晕与胶囊不再重叠模糊）
     final barBlurs = tester.widgetList<BackdropFilter>(
       find.descendant(of: bar, matching: find.byType(BackdropFilter)),

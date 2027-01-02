@@ -764,6 +764,9 @@ class _AskTabState extends State<AskTab> {
       key: const ValueKey('ask-top-bar'),
       capsuleKey: const ValueKey('ask-top-capsule'),
       title: '答疑',
+      // 消息卡片含 WebView 平台视图，无法参与 BackdropFilter，滚到胶囊下时
+      // 半透明底会让网页内容原样透出——顶栏与输入框统一用 WebView 安全不透明底。
+      blur: false,
       leading: RoundBtn(
         icon: LucideIcons.menu,
         tooltip: '任务列表',
@@ -851,50 +854,49 @@ class _AskTabState extends State<AskTab> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(26),
-                  child: GlassBlur(
-                    sigma: 3,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: glassCapsuleFill(),
-                        borderRadius: BorderRadius.circular(26),
-                        border: Border.all(color: C.line),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                            child: PlainInput(
-                              controller: _input,
-                              focusNode: _focus,
-                              hint: listening ? '正在聆听…' : '发消息…',
-                              onSubmitted: (_) {
-                                _closePanel();
-                                app.sendAsk();
-                              },
-                            ),
+                  // 与顶栏胶囊同一套 WebView 安全不透明底：消息卡片的 WebView
+                  // 无法参与 BackdropFilter，半透明磨砂会让网页内容原样透出。
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: webviewGlassFill(),
+                      borderRadius: BorderRadius.circular(26),
+                      border: Border.all(color: C.line),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                          child: PlainInput(
+                            controller: _input,
+                            focusNode: _focus,
+                            hint: listening ? '正在聆听…' : '发消息…',
+                            onSubmitted: (_) {
+                              _closePanel();
+                              app.sendAsk();
+                            },
                           ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(6, 2, 10, 8),
-                            child: Row(
-                              children: [
-                                HoldToTalk(
-                                  app,
-                                  'ask',
-                                  width: 40,
-                                  height: 40,
-                                  iconSize: 22,
-                                ),
-                                const SizedBox(width: 2),
-                                const Spacer(),
-                                _addButton(showPanel),
-                                const SizedBox(width: 8),
-                                _sendButton(app, accent),
-                              ],
-                            ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 2, 10, 8),
+                          child: Row(
+                            children: [
+                              HoldToTalk(
+                                app,
+                                'ask',
+                                width: 40,
+                                height: 40,
+                                iconSize: 22,
+                              ),
+                              const SizedBox(width: 2),
+                              const Spacer(),
+                              _addButton(showPanel),
+                              const SizedBox(width: 8),
+                              _sendButton(app, accent),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
