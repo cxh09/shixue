@@ -28,6 +28,8 @@ class FlutterWindow : public Win32Window {
   void HandleNativeMethod(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void RestoreWindowPlacement();
+  void SaveWindowPlacement();
 
   // The project to run.
   flutter::DartProject project_;
@@ -38,6 +40,10 @@ class FlutterWindow : public Win32Window {
   // Native channel for desktop image sharing (clipboard) and saving.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       native_channel_;
+
+  // Whether the previous window placement was restored from registry
+  bool restored_placement_ = false;
+  int saved_show_cmd_ = SW_SHOWNORMAL;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

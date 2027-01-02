@@ -793,7 +793,7 @@ class AiTextBlock extends StatelessWidget {
   final bool showPlot;
   final String? note;
 
-  /// 长按消息回调（参数为触点全局坐标），由消息列表弹出操作菜单
+  /// 长按 / 右键消息回调（参数为指针全局坐标），由消息列表弹出操作菜单
   final void Function(Offset globalPosition)? onMessageLongPress;
 
   const AiTextBlock(
@@ -1005,6 +1005,7 @@ class AiTextBlock extends StatelessWidget {
       key: ValueKey('ai-dev-${m.logId.isNotEmpty ? m.logId : m.text.hashCode}'),
       behavior: HitTestBehavior.translucent,
       onLongPressStart: (d) => onLongPress(d.globalPosition),
+      onSecondaryTapDown: (d) => onLongPress(d.globalPosition),
       child: body,
     );
   }

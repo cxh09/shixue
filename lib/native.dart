@@ -117,6 +117,13 @@ class Native {
     }
   }
 
+  /// 同步 Windows 标题栏深浅色到应用内主题（其他平台静默忽略）
+  static Future<void> setWindowTheme(bool dark) async {
+    try {
+      await _ch.invokeMethod<bool>('setWindowTheme', {'dark': dark});
+    } catch (e) { logIgnored(e); }
+  }
+
   /// 通过系统文件选择器导出文本文件；返回保存位置描述，取消时返回 null
   static Future<String?> exportFile(String name, String content) async {
     try {

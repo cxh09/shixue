@@ -701,6 +701,9 @@ class _NavRow extends StatelessWidget {
           ? null
           : (d) => onLongPressAt!(d.globalPosition),
       onSecondaryTap: onLongPress,
+      onSecondaryTapDown: onLongPressAt == null
+          ? null
+          : (d) => onLongPressAt!(d.globalPosition),
       child: Container(
         height: hasSub ? 62 : 50,
         margin: const EdgeInsets.only(bottom: 4),

@@ -11,6 +11,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'html_probe.dart';
 import 'ime/ime_host.dart';
+import 'native.dart';
 import 'shell.dart';
 import 'store.dart';
 import 'state.dart';
@@ -68,6 +69,9 @@ class _ShixueAppState extends State<ShixueApp> {
     _fontFamily = fontFamilyFor(useBuiltin: widget.app.settings.useBuiltinFont);
     _scale = normalizeFontScale(widget.app.settings.fontScale);
     setAppFontFamily(_fontFamily);
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      Native.setWindowTheme(_dark);
+    }
     widget.app.addListener(_onApp);
   }
 
@@ -97,6 +101,9 @@ class _ShixueAppState extends State<ShixueApp> {
     final f = fontFamilyFor(useBuiltin: widget.app.settings.useBuiltinFont);
     final s = normalizeFontScale(widget.app.settings.fontScale);
     if ((d != _dark || f != _fontFamily || s != _scale) && mounted) {
+      if (d != _dark && defaultTargetPlatform == TargetPlatform.windows) {
+        Native.setWindowTheme(d);
+      }
       setState(() {
         _dark = d;
         _fontFamily = f;
@@ -194,8 +201,47 @@ class _ShixueAppState extends State<ShixueApp> {
       },
       home: AppScope(
         app: app,
-        child: _WebFrame(child: Shell(key: ValueKey('$dark-$_fontFamily'))),
+        child: DesktopShortcuts(
+          app: app,
+          child: _WebFrame(child: Shell(key: ValueKey('$dark-$_fontFamily'))),
+        ),
       ),
+    );
+  }
+}
+
+/// 桌面端键盘快捷键：Ctrl/Cmd+Enter 发送、Alt+← 返回、Ctrl+N 新会话、Ctrl+D 侧边栏。
+/// 放在根 Focus 上全局生效；内置输入法只拦截无修饰键，因此不会与这些组合键冲突。
+class DesktopShortcuts extends StatelessWidget {
+  final AppState app;
+  final Widget child;
+  const DesktopShortcuts({
+    Key? key,
+    required this.app,
+    required this.child,
+  }) : super(key: key);
+
+  void _sendAsk() {
+    if (app.tab == 'ask' && !app.ask.asking) app.sendAsk();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): _sendAsk,
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): _sendAsk,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true):
+            app.goBack,
+        const SingleActivator(LogicalKeyboardKey.keyN, control: true): () {
+          if (app.tab == 'ask') app.newAskSession();
+        },
+        const SingleActivator(LogicalKeyboardKey.keyD, control: true): () {
+          app.drawerOpen = !app.drawerOpen;
+          app.touch();
+        },
+      },
+      child: Focus(autofocus: true, child: child),
     );
   }
 }

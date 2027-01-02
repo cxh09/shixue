@@ -794,7 +794,7 @@ extension StateStorage on AppState {
       final dt = DateTime.now();
       String p(int n) => n.toString().padLeft(2, '0');
       final name =
-          'autobackup-${dt.year}${p(dt.month)}${p(dt.day)}-${p(dt.hour)}${p(dt.minute)}.json';
+          'autobackup-${dt.year}${p(dt.month)}${p(dt.day)}-${p(dt.hour)}${p(dt.minute)}${p(dt.second)}.json';
       final path = await AppStore.writeAutoBackup(name, content);
       return path != null;
     } catch (_) {

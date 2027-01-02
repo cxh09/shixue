@@ -930,7 +930,7 @@ Future<void> showShareImagePreview(
                             : '已保存到系统相册（Pictures/拾学AI）';
                       } else {
                         status = desktop
-                            ? '保存图片失败，请重试'
+                            ? '未保存图片（已取消或保存失败）'
                             : '保存到相册失败，可尝试「分享图片」发送给自己';
                       }
                     });

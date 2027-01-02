@@ -1475,6 +1475,7 @@ class _AskTabState extends State<AskTab> {
         key: ValueKey('user-msg-$i'),
         behavior: HitTestBehavior.opaque,
         onLongPressStart: (d) => _showMsgMenu(app, m, d.globalPosition),
+        onSecondaryTapDown: (d) => _showMsgMenu(app, m, d.globalPosition),
         child: UserBubble(m),
       ),
     );

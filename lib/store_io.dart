@@ -188,7 +188,9 @@ bool get _isDesktop =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
 Future<String?> exportFile(String name, String content) async {
-  if (!_isDesktop) return Native.exportFile(name, content);
+  if (!_isDesktop || Platform.isWindows) {
+    return Native.exportFile(name, content);
+  }
   final loc = await fs.getSaveLocation(
     suggestedName: name,
     acceptedTypeGroups: const [
@@ -203,7 +205,7 @@ Future<String?> exportFile(String name, String content) async {
 }
 
 Future<PickedDoc?> pickDocument() async {
-  if (!_isDesktop) return Native.pickDocument();
+  if (!_isDesktop || Platform.isWindows) return Native.pickDocument();
   final f = await fs.openFile();
   if (f == null) return null;
   final bytes = await f.readAsBytes();
@@ -213,7 +215,7 @@ Future<PickedDoc?> pickDocument() async {
 }
 
 Future<String?> importFile() async {
-  if (!_isDesktop) return Native.importFile();
+  if (!_isDesktop || Platform.isWindows) return Native.importFile();
   final f = await fs.openFile(
     acceptedTypeGroups: const [
       fs.XTypeGroup(label: 'JSON 备份文件', extensions: ['json']),
@@ -235,11 +237,32 @@ Future<Directory> _autoBackupDir() async {
   return d;
 }
 
+/// 自动备份按「最新优先」排序：文件名自带秒级时间戳（冲突时追加微秒后缀），
+/// 优先按文件名降序，避免 Windows 修改时间精度较粗时同秒备份顺序不稳定。
+void _sortBackupsNewestFirst(List<FileSystemEntity> all) {
+  all.sort((a, b) {
+    final cmp = b.path
+        .split(Platform.pathSeparator)
+        .last
+        .compareTo(a.path.split(Platform.pathSeparator).last);
+    return cmp != 0
+        ? cmp
+        : b.statSync().modified.compareTo(a.statSync().modified);
+  });
+}
+
 Future<String?> writeAutoBackup(String name, String content) async {
   try {
     final d = await _autoBackupDir();
     final safe = name.replaceAll(RegExp(r'[^0-9a-zA-Z._\-\u4e00-\u9fff]'), '_');
-    final f = File('${d.path}/$safe');
+    var f = File('${d.path}/$safe');
+    // 同目录同名备份不覆盖：追加微秒后缀，保留历史
+    if (await f.exists()) {
+      final dot = safe.lastIndexOf('.');
+      final stem = dot > 0 ? safe.substring(0, dot) : safe;
+      final ext = dot > 0 ? safe.substring(dot) : '';
+      f = File('${d.path}/${stem}_${DateTime.now().microsecondsSinceEpoch}$ext');
+    }
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(content, flush: true);
     try {
@@ -253,7 +276,7 @@ Future<String?> writeAutoBackup(String name, String content) async {
     // 只保留最近 8 份自动备份，避免长期占用空间
     try {
       final all = await d.list().where((e) => e is File && e.path.endsWith('.json')).toList();
-      all.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+      _sortBackupsNewestFirst(all);
       for (final e in all.skip(8)) {
         try { await e.delete(); } catch (_) {}
       }
@@ -269,7 +292,7 @@ Future<List<String>> listAutoBackups() async {
   try {
     final d = await _autoBackupDir();
     final all = await d.list().where((e) => e is File && e.path.endsWith('.json')).toList();
-    all.sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+    _sortBackupsNewestFirst(all);
     return [for (final e in all) e.path];
   } catch (_) {
     return const [];
