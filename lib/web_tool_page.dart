@@ -51,11 +51,20 @@ class _WebToolPageState extends State<WebToolPage> {
   String? _html;
   String? _error;
 
+  /// 内置 HTML 页面默认跟随系统 prefers-color-scheme，而 app 主题是独立
+  /// 设置的，会导致页面深浅与 app 不一致。在其自带主题脚本之后追加一段
+  /// 覆盖脚本，强制与 app 当前主题同步。
+  String _themeHtml(String html) => html.replaceFirst(
+    '</head>',
+    "<script>document.documentElement.dataset.theme="
+    "'${C.dark ? 'dark' : 'light'}';</script></head>",
+  );
+
   @override
   void initState() {
     super.initState();
     if (widget.html != null) {
-      _html = widget.html;
+      _html = _themeHtml(widget.html!);
     } else if (widget.asset != null) {
       _loadAsset(widget.asset!);
     }
@@ -65,7 +74,7 @@ class _WebToolPageState extends State<WebToolPage> {
     try {
       final s = await rootBundle.loadString(path);
       if (!mounted) return;
-      setState(() => _html = s);
+      setState(() => _html = _themeHtml(s));
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = '页面加载失败');
