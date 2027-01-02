@@ -321,6 +321,8 @@ class TextBtn extends StatelessWidget {
 /// 覆盖「状态栏 + 56px 标题栏」的渐变毛玻璃，供 MHead / SimpleHead 使用。
 /// 必须是 Stack 的直接子节点；SafeArea 会移除子树里的 MediaQuery.padding.top，
 /// 因此从 View 读取真实状态栏高度。
+/// 染色用页面底色 C.bg：二级页内容不滚动到标题栏背后，若用卡片色染色，
+/// 状态栏区域会与标题栏、页面底色出现可见色差；用 C.bg 后三处完全同色（沉浸）。
 class TopGlassVeil extends StatelessWidget {
   final double height;
 
@@ -339,7 +341,7 @@ class TopGlassVeil extends StatelessWidget {
       height: topPad + height,
       child: IgnorePointer(
         child: GlassVeil(
-          tint: C.dark ? C.fill : C.card,
+          tint: C.bg,
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           opacity: 0.55,
