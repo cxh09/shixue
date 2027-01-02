@@ -81,7 +81,7 @@ void main() {
     await settle(tester);
     expect(app.settings.theme, 'system');
 
-    // 外观效果：纯透明遮罩（默认）⇄ 毛玻璃效果，选中即切换性能模式并持久化
+    // 外观效果：毛玻璃效果（默认）⇄ 纯透明遮罩，选中即切换性能模式并持久化
     final glassStrip = find.byKey(const ValueKey('glass-effect-switch'));
     await tester.ensureVisible(glassStrip);
     await tester.pump();
@@ -93,8 +93,15 @@ void main() {
       find.descendant(of: glassStrip, matching: find.text('毛玻璃效果')),
       findsOneWidget,
     );
-    expect(app.settings.perfMode, isTrue);
+    expect(app.settings.perfMode, isFalse);
     expect(find.byKey(const ValueKey('glass-effect-desc')), findsOneWidget);
+    // 先切到纯透明遮罩再切回毛玻璃：默认值即毛玻璃，直接点它不触发回调
+    await tester.tap(
+      find.descendant(of: glassStrip, matching: find.text('纯透明遮罩')),
+    );
+    await settle(tester);
+    expect(app.settings.perfMode, isTrue);
+    expect(C.perfMode, isTrue);
     await tester.tap(
       find.descendant(of: glassStrip, matching: find.text('毛玻璃效果')),
     );

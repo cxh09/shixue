@@ -16,6 +16,8 @@ void main() {
     tester.view.padding = const FakeViewPadding(top: 40);
     addTearDown(tester.view.reset);
     final app = AppState();
+    // 用例默认按性能模式起点（毛玻璃行为在下方显式切换验证）
+    app.setPerfMode(true);
     await tester.pumpWidget(ShixueApp(app));
     await tester.pump(const Duration(milliseconds: 350));
 
@@ -24,7 +26,7 @@ void main() {
     expect(topBar, findsOneWidget);
     expect(tester.widget(topBar), isA<TabTopBar>());
     expect(tester.getTopLeft(topBar).dy, 20);
-    expect(tester.getSize(topBar).height, 74);
+    expect(tester.getSize(topBar).height, kTabTopBarHeight);
     expect(
       find.descendant(of: topBar, matching: find.byType(GlassVeil)),
       findsNothing,
@@ -38,15 +40,15 @@ void main() {
       matching: find.byType(ClipRRect),
     );
     final capsuleRect = tester.getRect(capsuleBody);
-    // 胶囊高 56，左右各留 24 边距，距状态栏安全区下沿 14
+    // 胶囊高 56，左右各留 24 边距，距状态栏安全区下沿 6
     expect(capsuleRect.height, 56);
     expect(capsuleRect.left, 24);
     expect(capsuleRect.right, 390 - 24);
-    expect(capsuleRect.top, 20 + 14);
+    expect(capsuleRect.top, 20 + kTabTopBarCapsuleTop);
     expect(
       glassTopCapsuleFill().alpha,
       255,
-      reason: '顶部胶囊需为不透明底，避免 WebView 透出',
+      reason: '答疑页含 WebView，顶部胶囊需为不透明底避免网页白底透出',
     );
     // 四个主 Tab 顶栏统一走同一个 TabTopBar（仅 GlassCapsule，无全宽玻璃带）
     for (final key in const ['home-top-bar', 'apps-top-bar', 'mine-top-bar']) {
@@ -91,10 +93,10 @@ void main() {
       find.descendant(of: bar, matching: find.byType(BackdropFilter)),
       findsNothing,
     );
-    // 关闭性能模式：顶栏与底栏各保留 1 层真毛玻璃模糊（核宽收敛到 <=3.5）
+    // 关闭性能模式：顶栏与底栏各保留真毛玻璃模糊（核宽收敛到 <=3.5）
     app.setPerfMode(false);
     await tester.pump(const Duration(milliseconds: 200));
-    // 顶栏只有胶囊实色磨砂底，不再有任何 BackdropFilter
+    // 答疑页顶栏胶囊保持不透明实色底（WebView），无 BackdropFilter
     expect(
       find.descendant(of: topBar, matching: find.byType(BackdropFilter)),
       findsNothing,
@@ -122,7 +124,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(app.tab, 'home');
     await tester.pump(const Duration(milliseconds: 350));
-    // 每日页顶栏：与答疑页同样的几何（收在状态栏下方、高 74、胶囊距顶 14）
+    // 每日页顶栏：与答疑页同样的几何（收在状态栏下方、高 66、胶囊距顶 6）
     final homeBar = find.byKey(const ValueKey('home-top-bar'));
     expect(tester.getRect(homeBar).top, 20);
     expect(tester.getSize(homeBar).height, kTabTopBarHeight);
@@ -136,7 +138,7 @@ void main() {
     expect(homeCapsuleRect.height, 56);
     expect(homeCapsuleRect.left, 24);
     expect(homeCapsuleRect.right, 390 - 24);
-    expect(homeCapsuleRect.top, 20 + 14);
+    expect(homeCapsuleRect.top, 20 + kTabTopBarCapsuleTop);
     final space = find.byType(BottomBarSpace);
     expect(space, findsOneWidget);
     expect(tester.widget<BottomBarSpace>(space).inset, greaterThan(60));
@@ -169,6 +171,11 @@ void main() {
       find.descendant(of: bar, matching: find.byType(BackdropFilter)),
     );
     expect(homeBlurs.length, 1);
+    // 每日页顶栏胶囊为真毛玻璃：1 层高斯模糊（答疑页因 WebView 保持实色底）
+    final homeTopBlurs = tester.widgetList<BackdropFilter>(
+      find.descendant(of: homeBar, matching: find.byType(BackdropFilter)),
+    );
+    expect(homeTopBlurs.length, 1);
     app.setPerfMode(true);
     await tester.pump(const Duration(milliseconds: 200));
 

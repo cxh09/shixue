@@ -764,6 +764,9 @@ class _AskTabState extends State<AskTab> {
       key: const ValueKey('ask-top-bar'),
       capsuleKey: const ValueKey('ask-top-capsule'),
       title: '答疑',
+      // 答疑页消息区含 WebView，无法参与 BackdropFilter，半透明底会透出网页白底，
+      // 因此顶栏胶囊保持不透明实色底（其余三个 Tab 为真毛玻璃）。
+      frosted: false,
       leading: RoundBtn(
         icon: LucideIcons.menu,
         tooltip: '任务列表',

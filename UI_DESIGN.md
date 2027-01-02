@@ -40,7 +40,7 @@ Toast 使用 TDesign `TMessage`（`lib/overlays.dart` 的 `ToastOverlay` 为桥�
 | 组件 | 说明 |
 | --- | --- |
 | `AppScope` / `ActiveScope` | `InheritedNotifier<AppState>` 下发全局状态；`ActiveScope` 标记当前激活 Tab |
-| `TabTopBar` | 四个主 Tab 共用的悬浮磨砂胶囊顶栏（高 `kTabTopBarHeight`，左按钮 + 居中标题 + 右按钮） |
+| `TabTopBar` | 四个主 Tab 共用的悬浮毛玻璃胶囊顶栏（高 `kTabTopBarHeight`=66，胶囊距状态栏 6；默认半透明磨砂 + 高斯模糊，答疑页因 WebView 用不透明实色底） |
 | `MHead` / `SimpleHead` | 二级页面顶栏（高 56，左返回 + 居中标题 + 右按钮 / 仅标题） |
 | `RoundBtn` / `TextBtn` | 圆形图标按钮 / 青绿文字按钮（含禁用态） |
 | `CardBox` / `RippleTap` | 通用卡片容器（圆角 18、内边距 16、渐变与点击）/ 水波纹点击 |
@@ -95,7 +95,7 @@ Toast 使用 TDesign `TMessage`（`lib/overlays.dart` 的 `ToastOverlay` 为桥�
 
 - `Shell` 为根容器：`WillPopScope` + `Scaffold` + `Stack`，自下而上为导航内容、侧边抽屉、加载遮罩、语音浮层、Toast、FPS 浮层。
 - 四个底部 Tab 顺序：**答疑 / 每日 / 应用 / 我的**（key：`ask` / `home` / `correct` / `mine`）。
-- 顶部四个主 Tab 共用悬浮磨砂胶囊 `TabTopBar`；手机/窄屏底部标签栏高 64 + 安全区，图标 24 + 文案 10.5，选中 `C.strong`，未选中 `C.text3`。
+- 顶部四个主 Tab 共用悬浮毛玻璃胶囊 `TabTopBar`（距状态栏 6、高 66；默认真毛玻璃跟随「外观效果」开关，答疑页不透明实色底）；手机/窄屏底部标签栏高 64 + 安全区，图标 24 + 文案 10.5，选中 `C.strong`，未选中 `C.text3`。
 - 平板宽屏：左侧 `_NavRail` 替代底部栏。
 - 路由栈：第 0 条为根 Tab 页；其上依次叠加批改子页面、设置类页面与全屏页（扫码 / 摸鱼小程序），支持多级返回栈。
 

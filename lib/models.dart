@@ -11,7 +11,7 @@ const String kMoyuUrl = 'https://yy2g.cxhhh.cn/play/';
  * ============================================================ */
 
 /// 应用版本号（与 pubspec.yaml 保持一致，展示在「我的」页与备份文件中）
-const String kAppVersion = '1.6.39';
+const String kAppVersion = '1.6.40';
 
 String _s(dynamic v, [String d = '']) {
   if (v == null) return d;
@@ -122,7 +122,7 @@ class Settings {
     this.pcMode = false,
     this.forceLandscape = false,
     this.forcePortrait = false,
-    this.perfMode = true,
+    this.perfMode = false,
     this.imeEnabled = false,
     this.imeLayout = 'qwerty',
     this.useBuiltinFont = false,
@@ -173,7 +173,7 @@ class Settings {
       pcMode: _b(j['pcMode']),
       forceLandscape: fl,
       forcePortrait: fl ? false : fp,
-      perfMode: j.containsKey('perfMode') ? _b(j['perfMode']) : true,
+      perfMode: j.containsKey('perfMode') ? _b(j['perfMode']) : false,
       imeEnabled: _b(j['imeEnabled']),
       imeLayout: _s(j['imeLayout'], 'qwerty') == 't9' ? 't9' : 'qwerty',
       useBuiltinFont: _b(j['useBuiltinFont']),

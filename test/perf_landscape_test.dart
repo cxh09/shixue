@@ -16,19 +16,19 @@ void main() {
     C.forcePortrait = false;
   });
 
-  test('设置默认值：强制横屏/竖屏默认关闭、性能模式默认开启，旧数据缺省也按此处理', () {
+  test('设置默认值：强制横屏/竖屏默认关闭、性能模式默认关闭（毛玻璃），旧数据缺省也按此处理', () {
     final d = Settings();
     expect(d.forceLandscape, false);
     expect(d.forcePortrait, false);
-    expect(d.perfMode, true);
+    expect(d.perfMode, false);
     final legacy = Settings.fromJson({'theme': 'dark', 'llmKey': 'k'});
     expect(legacy.forceLandscape, false);
     expect(legacy.forcePortrait, false);
-    expect(legacy.perfMode, true);
+    expect(legacy.perfMode, false);
     final json = d.toJson();
     expect(json['forceLandscape'], false);
     expect(json['forcePortrait'], false);
-    expect(json['perfMode'], true);
+    expect(json['perfMode'], false);
     final off = Settings.fromJson({
       'forceLandscape': false,
       'forcePortrait': false,
@@ -50,10 +50,15 @@ void main() {
     await AppStore.clearData();
     final app = AppState();
     await app.init();
-    expect(app.settings.perfMode, true);
+    expect(app.settings.perfMode, false);
     expect(app.settings.forceLandscape, false);
-    expect(C.perfMode, true);
+    expect(C.perfMode, false);
     expect(C.forceLandscape, false);
+
+    app.setPerfMode(true);
+    expect(app.settings.perfMode, true);
+    expect(C.perfMode, true);
+    expect(app.toast.text, '性能模式已开启');
 
     app.setPerfMode(false);
     expect(app.settings.perfMode, false);
