@@ -86,39 +86,36 @@ class _WebToolPageState extends State<WebToolPage> {
 
   @override
   Widget build(BuildContext context) {
+    // 全屏 WebView：不做标题栏。状态栏区域用页面底色延伸，WebView 从状态栏
+    // 下沿开始铺满到底，悬浮返回按钮叠在左上（落在网页顶栏胶囊空出的左格内）。
+    final topInset = MediaQuery.paddingOf(context).top;
     return Material(
       key: const ValueKey('web-tool-page'),
       color: C.bg,
-      child: Column(
+      child: Stack(
         children: [
-          SafeArea(
-            bottom: false,
-            child: Container(
-              height: 56,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              color: C.bg,
-              child: Row(
-                children: [
-                  RoundBtn(
-                    key: const ValueKey('web-tool-back'),
-                    icon: LucideIcons.chevronLeft,
-                    tooltip: '返回',
-                    onTap: () => Navigator.of(context).maybePop(),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ts(15, w: FontWeight.w700, color: C.strong),
-                    ),
-                  ),
-                ],
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.only(top: topInset),
+              child: ColoredBox(
+                color: C.bg,
+                child: KeyedSubtree(
+                  key: const ValueKey('web-tool-body'),
+                  child: _body(),
+                ),
               ),
             ),
           ),
-          Expanded(key: const ValueKey('web-tool-body'), child: _body()),
+          Positioned(
+            left: 32,
+            top: topInset + 18,
+            child: RoundBtn(
+              key: const ValueKey('web-tool-back'),
+              icon: LucideIcons.chevronLeft,
+              tooltip: '返回',
+              onTap: () => Navigator.of(context).maybePop(),
+            ),
+          ),
         ],
       ),
     );

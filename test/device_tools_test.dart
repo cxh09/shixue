@@ -66,6 +66,12 @@ void main() {
     expect(seenHtml, isNotNull);
     expect(seenHtml, contains('WebView 环境信息查询'));
     expect(find.byKey(const ValueKey('fake-html-view')), findsOneWidget);
+    // 无标题栏，仅悬浮返回按钮；点它直接退出页面
+    expect(find.byKey(const ValueKey('web-tool-back')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('web-tool-back')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.byKey(const ValueKey('web-tool-page')), findsNothing);
 
     app.dispose();
   });
