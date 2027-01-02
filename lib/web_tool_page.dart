@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'html_view.dart';
 import 'theme.dart';
+import 'transitions.dart';
 import 'widgets.dart';
 
 /// 打开应用内 WebView 工具页（开发者选项 → 设备检测 → 常用工具）。
@@ -16,16 +17,18 @@ Future<void> showWebToolPage(
   String? asset,
   String? html,
 }) {
+  final app = AppScope.read(context);
   final nav = Navigator.of(context);
-  return trackModalRoute(
-    nav,
-    nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            WebToolPage(title: title, url: url, asset: asset, html: html),
-      ),
+  // 转场与其他二级页一致：ParallaxBackPage（右侧滑入 + 底层视差 + 左缘侧滑返回）。
+  final route = ParallaxBackPage<void>(
+    key: ValueKey('web-tool-$title'),
+    swipeBackBlocked: () => app.drawerOpen || app.voice.active,
+    child: AppScope(
+      app: app,
+      child: WebToolPage(title: title, url: url, asset: asset, html: html),
     ),
-  );
+  ).createRoute(context);
+  return trackModalRoute(nav, nav.push(route));
 }
 
 /// 全屏 WebView 工具页：顶部返回 + 标题，下方网页内容。
