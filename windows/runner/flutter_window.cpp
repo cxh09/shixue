@@ -593,7 +593,7 @@ void FlutterWindow::HandleNativeMethod(
         result->Success(flutter::EncodableValue());
         return;
       }
-      // 以字节回传（zip 为二进制）；Dart 侧自动识别 zip / 旧版裸 JSON
+      // Return raw bytes (zip is binary); Dart side detects zip vs legacy JSON.
       result->Success(flutter::EncodableValue(data));
       return;
     }
