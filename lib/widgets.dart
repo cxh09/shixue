@@ -357,6 +357,38 @@ class TopGlassVeil extends StatelessWidget {
 const double kTabTopBarCapsuleTop = 6;
 const double kTabTopBarHeight = 66;
 
+/// 状态栏区域顶部淡出遮罩：主 Tab 内容穿透到状态栏背后（沉浸式），
+/// 但纯穿透会让滚动内容压在状态栏图标下面，影响时间/电量等信息的可读性。
+/// 此遮罩用页面底色自上而下快速淡出（浅色模式≈白色渐变、深色模式为深色渐变），
+/// 只覆盖状态栏高度 + 12px 过渡带，不拦截任何手势、不影响滚动穿透。
+class TopFadeScrim extends StatelessWidget {
+  const TopFadeScrim({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final base = C.bg;
+    return IgnorePointer(
+      child: Container(
+        height: top + 12,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            // 三段淡出：状态栏内较实（保证图标可读），过渡带迅速归于透明
+            colors: [
+              base.withValues(alpha: 0.88),
+              base.withValues(alpha: 0.55),
+              base.withValues(alpha: 0.0),
+            ],
+            stops: const [0.0, 0.62, 1.0],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 四个主 Tab 统一的顶部栏：与答疑（对话）页同款的悬浮毛玻璃胶囊。
 /// - 毛玻璃区域仅限胶囊本体，不再铺满整条顶栏（状态栏、胶囊四周保持页面底色/内容，
 ///   不做任何遮罩或模糊）；

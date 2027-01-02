@@ -636,6 +636,9 @@ class _RootTabsState extends State<RootTabs>
               );
             },
           ),
+          // 状态栏区域淡出遮罩：内容照常穿透滚动，但状态栏下有一层
+          // 快速淡出的底色渐变，保证时间/电量等状态信息始终可读。
+          const Positioned(left: 0, right: 0, top: 0, child: TopFadeScrim()),
           Positioned(
             left: 0,
             right: 0,
