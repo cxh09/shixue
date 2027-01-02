@@ -164,6 +164,10 @@ extension StateStorage on AppState {
       case 'settings':
         settings = Settings();
         settingsDraft = Settings();
+        // 设置分片清除的同时清掉独立 Key 存档，避免下次启动被回填
+        try {
+          await AppStore.clearKeyStore();
+        } catch (_) {}
         stApplyRuntimeModes();
         ime.setEnabled(false);
         ime.setLayout('qwerty');
@@ -640,6 +644,8 @@ extension StateStorage on AppState {
         if (newFeedbacks != null) feedbacks = newFeedbacks;
         if (newSettings != null) {
           settings = newSettings;
+          // 备份文件不含 API Key：从独立 Key 存档回填，避免恢复备份后丢失
+          await stRestoreLlmKey();
           stApplyRuntimeModes();
           ime.setEnabled(settings.imeEnabled);
           ime.setLayout(settings.imeLayout);
@@ -873,6 +879,7 @@ extension StateStorage on AppState {
     ime.setEnabled(false);
     ime.setLayout('qwerty');
     settingsDraft = Settings();
+    // clearData 已同步清掉独立 Key 存档
     daily.ai = null;
     daily.offset = 0;
     dailySub = 'rec';

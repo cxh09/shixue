@@ -961,6 +961,20 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       } catch (_) {}
       if (!recovered) stLoadError = '数据读取失败';
     }
+    // 自动备份与旧版主存档都不含 API Key：启动后从独立 Key 存档回填，
+    // 保证数据损坏恢复 / 升级旧存档后不用重新填写。
+    await stRestoreLlmKey();
+  }
+
+  /// API Key 为空时从独立 Key 存档（stSaveAll 持续维护）回填。
+  Future<void> stRestoreLlmKey() async {
+    if (settings.llmKey.trim().isNotEmpty) return;
+    try {
+      final k = await AppStore.readKeyStore();
+      if (k != null && k.trim().isNotEmpty) settings.llmKey = k.trim();
+    } catch (e) {
+      logIgnored(e);
+    }
   }
 
   void progressFromJson(Map<String, dynamic> data, {bool initial = false}) {
@@ -1086,7 +1100,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> stSnapshot() {
     return {
       'v': 1,
-      'settings': settings.toJson(includeKey: false),
+      // 主存档带上 API Key（此前 includeKey:false 导致每次重启都丢 Key）。
+      // 导出/自动备份走 buildBackupJson 依旧剥除 Key，不受影响。
+      'settings': settings.toJson(),
       'memory': memory.toJson(),
       if (learnCore.hasLog) 'learnCore': learnCore.toJson(),
       'history': history.map((e) => e.toJson()).toList(),
@@ -1201,6 +1217,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           });
         }
         await AppStore.writeData(txt);
+        // 独立维护一份 API Key 存档：主数据损坏走自动备份恢复（备份不含
+        // Key）时由 stRestoreLlmKey 回填，避免用户重新填写。
+        final key = settings.llmKey.trim();
+        if (key.isNotEmpty) {
+          try {
+            await AppStore.writeKeyStore(key);
+          } catch (e) {
+            logIgnored(e);
+          }
+        }
         statsBytes = utf8.encode(txt).length;
         statsKb = (statsBytes / 1024).toStringAsFixed(1);
         stLastSaveError = '';

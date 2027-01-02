@@ -10,6 +10,12 @@ Future<void> writeData(String text) async {}
 
 Future<void> clearData() async {}
 
+Future<String?> readKeyStore() async => null;
+
+Future<void> writeKeyStore(String key) async {}
+
+Future<void> clearKeyStore() async {}
+
 Future<String?> saveDocPreview(String name, Uint8List bytes) async => null;
 
 Future<bool> docPreviewExists(String path) async => false;

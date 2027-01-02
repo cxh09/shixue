@@ -71,6 +71,30 @@ Future<void> clearData() async {
       if (await file.exists()) await file.delete();
     } catch (e) { logIgnored(e); }
   }
+  // Key 存档随主数据一并清除（清空数据即全部重置）
+  await clearKeyStore();
+}
+
+/// API Key 独立存档文件：与主数据同名加 .key 后缀，
+/// 自动继承测试进程的 pid + 随机后缀隔离。
+Future<File> _keyFile() async => File('${(await _dataFile()).path}.key');
+
+Future<String?> readKeyStore() async {
+  final f = await _keyFile();
+  if (await f.exists()) return await f.readAsString();
+  return null;
+}
+
+Future<void> writeKeyStore(String key) async {
+  final f = await _keyFile();
+  await f.writeAsString(key, flush: true);
+}
+
+Future<void> clearKeyStore() async {
+  final f = await _keyFile();
+  try {
+    if (await f.exists()) await f.delete();
+  } catch (e) { logIgnored(e); }
 }
 
 int _docPreviewSeq = 0;

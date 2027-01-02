@@ -98,4 +98,12 @@ class AppStore {
   /// 删除指定自动备份文件
   static Future<void> deleteAutoBackup(String path) =>
       impl.deleteAutoBackup(path);
+
+  /// API Key 独立存档：与主数据分开落盘。主数据损坏走自动备份恢复时
+  /// （备份文件不含 Key），由状态层从这里回填，避免用户重新填写。
+  static Future<String?> readKeyStore() => impl.readKeyStore();
+
+  static Future<void> writeKeyStore(String key) => impl.writeKeyStore(key);
+
+  static Future<void> clearKeyStore() => impl.clearKeyStore();
 }

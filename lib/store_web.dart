@@ -7,6 +7,27 @@ import 'dart:typed_data';
 import 'models.dart';
 
 const _storageKey = 'shixue_data_v1';
+const _keyStorageKey = 'shixue_key_v1';
+
+Future<String?> readKeyStore() async {
+  try {
+    return html.window.localStorage[_keyStorageKey];
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> writeKeyStore(String key) async {
+  try {
+    html.window.localStorage[_keyStorageKey] = key;
+  } catch (e) { logIgnored(e); }
+}
+
+Future<void> clearKeyStore() async {
+  try {
+    html.window.localStorage.remove(_keyStorageKey);
+  } catch (e) { logIgnored(e); }
+}
 
 Future<String?> readData() async {
   try {
@@ -36,6 +57,7 @@ Future<void> writeData(String text) async {
 Future<void> clearData() async {
   try {
     html.window.localStorage.remove(_storageKey);
+    html.window.localStorage.remove(_keyStorageKey);
   } catch (e) { logIgnored(e); }
 }
 
