@@ -3274,31 +3274,24 @@ class GlassCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: GlassHalo(tint: C.dark ? C.fill : C.card, fromBottom: true),
-          ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: Builder(
-              builder: (context) {
-                final body = Container(
-                  height: height,
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: frosted ? glassCapsuleFill() : glassTopCapsuleFill(),
-                    borderRadius: BorderRadius.circular(28),
-                    border: C.dark ? Border.all(color: C.line) : null,
-                  ),
-                  child: child,
-                );
-                // 不透明底自身就能盖住 WebView，无需再做离屏模糊
-                return frosted ? GlassBlur(sigma: 3, child: body) : body;
-              },
-            ),
-          ),
-        ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: Builder(
+          builder: (context) {
+            final body = Container(
+              height: height,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: frosted ? glassCapsuleFill() : glassTopCapsuleFill(),
+                borderRadius: BorderRadius.circular(28),
+                border: C.dark ? Border.all(color: C.line) : null,
+              ),
+              child: child,
+            );
+            // 不透明底自身就能盖住 WebView，无需再做离屏模糊
+            return frosted ? GlassBlur(sigma: 3, child: body) : body;
+          },
+        ),
       ),
     );
   }
