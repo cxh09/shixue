@@ -166,6 +166,17 @@ extension StateCorrect on AppState {
         chat: single.chat.map((m) => ChatMsg.fromJson(m.toJson())).toList(),
       );
       currentId = pushHistory(entry);
+      // 学习分析核心：把这次批改转成知识点观测（与历史回填共用 itemId，幂等）
+      try {
+        learnCore.ingestReport(
+          knowledge: report.knowledge,
+          weakPoints: report.weakPoints,
+          ratio: report.ratio,
+          id: 'hist:${entry.id}',
+          atMs: DateTime.tryParse(entry.time)?.millisecondsSinceEpoch,
+        );
+        await stSaveAll();
+      } catch (_) {}
       if (formSnap.originId != null && report.ratio >= 0.3) {
         stMarkProgress(
           report.knowledge.isNotEmpty ? report.knowledge.first : '',

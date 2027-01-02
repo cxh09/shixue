@@ -1011,6 +1011,11 @@ class MistakeEntry {
   int reviewCount;
   int correctCount;
   String lastReviewAt;
+  /// 间隔复习调度：到期时间（毫秒时间戳，0 表示立即到期）、间隔天数、熟练度、连续答对次数
+  int dueAt;
+  int interval;
+  double ease;
+  int correctStreak;
 
   MistakeEntry({
     this.id = '',
@@ -1028,6 +1033,10 @@ class MistakeEntry {
     this.reviewCount = 0,
     this.correctCount = 0,
     this.lastReviewAt = '',
+    this.dueAt = 0,
+    this.interval = 0,
+    this.ease = 2.5,
+    this.correctStreak = 0,
   }) : errors = errors ?? [],
        tips = tips ?? [],
        report = report ?? {};
@@ -1050,6 +1059,10 @@ class MistakeEntry {
     reviewCount: _i(j['reviewCount']),
     correctCount: _i(j['correctCount']),
     lastReviewAt: _s(j['lastReviewAt']),
+    dueAt: _i(j['dueAt']),
+    interval: _i(j['interval']),
+    ease: _d(j['ease'], 2.5),
+    correctStreak: _i(j['correctStreak']),
   );
 
   Map<String, dynamic> toJson() => {
@@ -1068,6 +1081,10 @@ class MistakeEntry {
     'reviewCount': reviewCount,
     'correctCount': correctCount,
     'lastReviewAt': lastReviewAt,
+    'dueAt': dueAt,
+    'interval': interval,
+    'ease': ease,
+    'correctStreak': correctStreak,
   };
 
   /// 主知识点：优先薄弱点，其次考查知识点，最后错因标题
@@ -1079,6 +1096,12 @@ class MistakeEntry {
     }
     return '综合';
   }
+
+  /// 是否到期需要复习（旧数据 dueAt=0 视为立即到期，不会丢失已有错题）
+  bool get isDue => dueAt <= DateTime.now().millisecondsSinceEpoch;
+
+  /// 连续答对 3 次视为已稳定
+  bool get isSteady => correctStreak >= 3;
 }
 
 /// show_report 工具参数解析结果：单题（[items] 为空时取 [item]）或整卷多题。

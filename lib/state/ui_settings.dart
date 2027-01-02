@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../engine.dart';
 import '../ime/ime_engine.dart';
+import '../learn_core/learn_mistakes.dart';
 import '../llm.dart';
 import '../models.dart';
 import '../pricing.dart';
@@ -33,7 +34,10 @@ extension StateUiSettings on AppState {
       daily.loading = true;
       stChanged();
       try {
-        daily.ai = await Llm.daily(settings, memory.weak, dailyPool());
+        // 薄弱知识点：算法模型（知识点级掌握度）优先；没有模型数据时退回 AI 记忆
+        final modelWeak = learnCore.dailyWeak();
+        final weakForDaily = modelWeak.isNotEmpty ? modelWeak : memory.weak;
+        daily.ai = await Llm.daily(settings, weakForDaily, dailyPool());
         stToast('已生成新题', 'success');
       } catch (e) {
         daily.ai = null;
@@ -393,24 +397,33 @@ extension StateUiSettings on AppState {
     }
     if (q.isEmpty)
       q = shortStem(item.comment.isNotEmpty ? item.comment : '（无题干）', 80);
-    mistakes.insert(
-      0,
-      MistakeEntry(
-        id: 'mk-${DateTime.now().microsecondsSinceEpoch}-${mistakes.length}',
-        savedAt: now,
-        no: item.no.trim(),
-        question: q,
-        knowledge: item.knowledge.join('、'),
-        weakPoint: item.weakPoints.isNotEmpty ? item.weakPoints.first : '',
-        score: item.score,
-        fullScore: item.fullScore,
-        comment: item.comment,
-        errors: item.errors,
-        tips: item.tips,
-        report: reportMap,
-      ),
+    final entry = MistakeEntry(
+      id: 'mk-${DateTime.now().microsecondsSinceEpoch}-${mistakes.length}',
+      savedAt: now,
+      no: item.no.trim(),
+      question: q,
+      knowledge: item.knowledge.join('、'),
+      weakPoint: item.weakPoints.isNotEmpty ? item.weakPoints.first : '',
+      score: item.score,
+      fullScore: item.fullScore,
+      comment: item.comment,
+      errors: item.errors,
+      tips: item.tips,
+      report: reportMap,
+      dueAt: DateTime.now().millisecondsSinceEpoch,
     );
+    mistakes.insert(0, entry);
     if (mistakes.length > 120) mistakes.removeLast();
+    // 学习分析核心：错题也作为一条“错”的观测（按知识点名字推断学科）
+    try {
+      learnCore.ingestMistake(
+        knowledge: entry.knowledge,
+        weakPoint: entry.weakPoint,
+        ratio: entry.fullScore > 0 ? entry.score / entry.fullScore : 0.0,
+        id: entry.id,
+        atMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    } catch (_) {}
     stSaveAll();
     stChanged();
     stToast('已存入错题本', 'success');
@@ -474,6 +487,21 @@ extension StateUiSettings on AppState {
     m.reviewCount += 1;
     if (correct) m.correctCount += 1;
     m.lastReviewAt = stNowIso();
+    // 间隔复习（SM-2 简化版）：对 → 间隔×熟练度，错 → 10 分钟后再来
+    final s = reviewSchedule(
+      ReviewSchedule(
+        interval: m.interval,
+        ease: m.ease,
+        dueAtMs: m.dueAt,
+        correctStreak: m.correctStreak,
+      ),
+      correct,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    m.interval = s.interval;
+    m.ease = s.ease;
+    m.dueAt = s.dueAtMs;
+    m.correctStreak = s.correctStreak;
     stSaveAll();
     stChanged();
     stToast(correct ? '已记录：这次做对了' : '已记录：再练一次', 'success');

@@ -1,0 +1,655 @@
+[
+  {
+    "id": "HM-01", "branch": "集合与逻辑", "kind": "single", "level": 1,
+    "stem": "已知集合 A={1,2}，B={2,3}，则 A∩B=",
+    "options": [
+      { "key": "A", "text": "{2}" },
+      { "key": "B", "text": "{1,2}" },
+      { "key": "C", "text": "{2,3}" },
+      { "key": "D", "text": "{1,2,3}" }
+    ],
+    "answer": "A", "solution": "交集取两个集合的公共元素，只有 2",
+    "b": -0.5, "g": 0.25,
+    "cov": [{ "kp": "HM01", "w": 1 }]
+  },
+  {
+    "id": "HM-02", "branch": "集合与逻辑", "kind": "single", "level": 2,
+    "stem": "命题“∀x>0，x²>0”的否定是",
+    "options": [
+      { "key": "A", "text": "∃x>0，x²≤0" },
+      { "key": "B", "text": "∀x>0，x²≤0" },
+      { "key": "C", "text": "∃x≤0，x²≤0" },
+      { "key": "D", "text": "∀x≤0，x²>0" }
+    ],
+    "answer": "A", "solution": "全称命题的否定是存在命题，同时否定结论：∃x>0，x²≤0",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "HM02", "w": 0.9 }, { "kp": "HM01", "w": 0.1 }]
+  },
+  {
+    "id": "HM-03", "branch": "集合与逻辑", "kind": "single", "level": 2,
+    "stem": "“x>0”是“x²>0”的",
+    "options": [
+      { "key": "A", "text": "充分不必要条件" },
+      { "key": "B", "text": "必要不充分条件" },
+      { "key": "C", "text": "充要条件" },
+      { "key": "D", "text": "既不充分也不必要条件" }
+    ],
+    "answer": "A", "solution": "x>0 可推出 x²>0，但 x²>0 不能推出 x>0（如 x=-1），故为充分不必要",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "HM03", "w": 1 }]
+  },
+  {
+    "id": "HM-04", "branch": "函数", "kind": "single", "level": 1,
+    "stem": "函数 f(x)=1/(x−1) 的定义域是",
+    "options": [
+      { "key": "A", "text": "{x|x≠1}" },
+      { "key": "B", "text": "{x|x>1}" },
+      { "key": "C", "text": "{x|x≠0}" },
+      { "key": "D", "text": "R" }
+    ],
+    "answer": "A", "solution": "分母不能为零，x−1≠0，即 x≠1",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "HM04", "w": 1 }]
+  },
+  {
+    "id": "HM-05", "branch": "函数", "kind": "single", "level": 1,
+    "stem": "log₂8 的值是",
+    "options": [
+      { "key": "A", "text": "2" },
+      { "key": "B", "text": "3" },
+      { "key": "C", "text": "4" },
+      { "key": "D", "text": "8" }
+    ],
+    "answer": "B", "solution": "2³=8，所以 log₂8=3",
+    "b": -0.4, "g": 0.25,
+    "cov": [{ "kp": "HM05", "w": 1 }]
+  },
+  {
+    "id": "HM-06", "branch": "函数", "kind": "single", "level": 2,
+    "stem": "函数 y=2ˣ 在 R 上",
+    "options": [
+      { "key": "A", "text": "单调递增" },
+      { "key": "B", "text": "单调递减" },
+      { "key": "C", "text": "先增后减" },
+      { "key": "D", "text": "不具单调性" }
+    ],
+    "answer": "A", "solution": "底数 2>1，指数函数 y=aˣ 在 R 上单调递增",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "HM06", "w": 0.9 }, { "kp": "HM04", "w": 0.1 }]
+  },
+  {
+    "id": "HM-07", "branch": "函数", "kind": "single", "level": 2,
+    "stem": "把函数 y=f(x) 的图象向右平移 1 个单位，所得图象对应的函数是",
+    "options": [
+      { "key": "A", "text": "y=f(x−1)" },
+      { "key": "B", "text": "y=f(x+1)" },
+      { "key": "C", "text": "y=f(x)−1" },
+      { "key": "D", "text": "y=f(x)+1" }
+    ],
+    "answer": "A", "solution": "图象右移 h 个单位，解析式变为 y=f(x−h)，所以右移 1 个单位为 f(x−1)",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM07", "w": 1 }],
+    "trap": [{ "opt": "B", "kp": "HM07", "lr": 0.4 }]
+  },
+  {
+    "id": "HM-08", "branch": "函数", "kind": "single", "level": 3,
+    "stem": "函数 f(x)=x³+x−1 的零点所在的区间是",
+    "options": [
+      { "key": "A", "text": "(0,1)" },
+      { "key": "B", "text": "(1,2)" },
+      { "key": "C", "text": "(−1,0)" },
+      { "key": "D", "text": "(2,3)" }
+    ],
+    "answer": "A", "solution": "f(0)=−1<0，f(1)=1>0，函数连续且单调，零点在 (0,1) 内",
+    "b": 0.4, "g": 0.25,
+    "cov": [{ "kp": "HM08", "w": 0.9 }, { "kp": "HM06", "w": 0.1 }]
+  },
+  {
+    "id": "HM-09", "branch": "三角", "kind": "single", "level": 2,
+    "stem": "sin 150° 的值是",
+    "options": [
+      { "key": "A", "text": "1/2" },
+      { "key": "B", "text": "√3/2" },
+      { "key": "C", "text": "−1/2" },
+      { "key": "D", "text": "−√3/2" }
+    ],
+    "answer": "A", "solution": "sin150°=sin(180°−30°)=sin30°=1/2",
+    "b": -0.1, "g": 0.25,
+    "cov": [{ "kp": "HM11", "w": 0.9 }, { "kp": "HM12", "w": 0.1 }],
+    "trap": [{ "opt": "B", "kp": "HM11", "lr": 0.4 }]
+  },
+  {
+    "id": "HM-10", "branch": "三角", "kind": "single", "level": 2,
+    "stem": "函数 y=sin x 的最小正周期是",
+    "options": [
+      { "key": "A", "text": "π/2" },
+      { "key": "B", "text": "π" },
+      { "key": "C", "text": "2π" },
+      { "key": "D", "text": "4π" }
+    ],
+    "answer": "C", "solution": "y=sin x 的最小正周期 T=2π/ω=2π",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "HM12", "w": 1 }]
+  },
+  {
+    "id": "HM-11", "branch": "三角", "kind": "single", "level": 2,
+    "stem": "cos 2α 等于",
+    "options": [
+      { "key": "A", "text": "cos²α − sin²α" },
+      { "key": "B", "text": "cos²α + sin²α" },
+      { "key": "C", "text": "2sinαcosα" },
+      { "key": "D", "text": "1 − 2cos²α" }
+    ],
+    "answer": "A", "solution": "二倍角公式：cos2α=cos²α−sin²α=2cos²α−1=1−2sin²α",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM13", "w": 1 }]
+  },
+  {
+    "id": "HM-12", "branch": "三角", "kind": "single", "level": 3,
+    "stem": "在 △ABC 中，a=2，b=3，C=60°，则 c 等于",
+    "options": [
+      { "key": "A", "text": "√7" },
+      { "key": "B", "text": "√13" },
+      { "key": "C", "text": "7" },
+      { "key": "D", "text": "5" }
+    ],
+    "answer": "A", "solution": "由余弦定理 c²=a²+b²−2abcosC=4+9−2×2×3×1/2=7，c=√7",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "HM14", "w": 0.9 }, { "kp": "HM13", "w": 0.1 }]
+  },
+  {
+    "id": "HM-13", "branch": "数列", "kind": "single", "level": 1,
+    "stem": "等差数列 {aₙ} 中，a₁=2，公差 d=3，则 a₅=",
+    "options": [
+      { "key": "A", "text": "11" },
+      { "key": "B", "text": "14" },
+      { "key": "C", "text": "17" },
+      { "key": "D", "text": "20" }
+    ],
+    "answer": "B", "solution": "a₅=a₁+4d=2+4×3=14",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "HM16", "w": 1 }]
+  },
+  {
+    "id": "HM-14", "branch": "数列", "kind": "single", "level": 2,
+    "stem": "等比数列 {aₙ} 中，a₁=1，公比 q=2，则前 5 项和 S₅=",
+    "options": [
+      { "key": "A", "text": "15" },
+      { "key": "B", "text": "31" },
+      { "key": "C", "text": "32" },
+      { "key": "D", "text": "63" }
+    ],
+    "answer": "B", "solution": "S₅=a₁(1−q⁵)/(1−q)=(1−32)/(1−2)=31",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM17", "w": 0.9 }, { "kp": "HM05", "w": 0.1 }]
+  },
+  {
+    "id": "HM-15", "branch": "数列", "kind": "single", "level": 3,
+    "stem": "数列 aₙ=1/[n(n+1)] 的前 n 项和 Sₙ=",
+    "options": [
+      { "key": "A", "text": "n/(n+1)" },
+      { "key": "B", "text": "(n+1)/n" },
+      { "key": "C", "text": "1/(n+1)" },
+      { "key": "D", "text": "n(n+1)/2" }
+    ],
+    "answer": "A", "solution": "裂项：1/[n(n+1)]=1/n−1/(n+1)，求和相消得 Sₙ=1−1/(n+1)=n/(n+1)",
+    "b": 0.4, "g": 0.25,
+    "cov": [{ "kp": "HM18", "w": 1 }]
+  },
+  {
+    "id": "HM-16", "branch": "立体几何", "kind": "single", "level": 1,
+    "stem": "空间中两条不重合直线的位置关系共有",
+    "options": [
+      { "key": "A", "text": "相交、平行、异面三种" },
+      { "key": "B", "text": "相交、平行两种" },
+      { "key": "C", "text": "平行、垂直两种" },
+      { "key": "D", "text": "只有异面一种" }
+    ],
+    "answer": "A", "solution": "空间两条直线可以相交、平行或异面，共三种位置关系",
+    "b": -0.1, "g": 0.25,
+    "cov": [{ "kp": "HM21", "w": 1 }]
+  },
+  {
+    "id": "HM-17", "branch": "立体几何", "kind": "single", "level": 2,
+    "stem": "直线与平面垂直的判定定理是",
+    "options": [
+      { "key": "A", "text": "直线垂直于平面内两条相交直线" },
+      { "key": "B", "text": "直线垂直于平面内一条直线" },
+      { "key": "C", "text": "直线垂直于平面内两条平行直线" },
+      { "key": "D", "text": "直线平行于平面内一条直线" }
+    ],
+    "answer": "A", "solution": "线面垂直判定：一条直线与平面内两条相交直线都垂直，则该直线与此平面垂直",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM22", "w": 1 }]
+  },
+  {
+    "id": "HM-18", "branch": "解析几何", "kind": "single", "level": 1,
+    "stem": "圆 x²+y²=4 的半径是",
+    "options": [
+      { "key": "A", "text": "2" },
+      { "key": "B", "text": "4" },
+      { "key": "C", "text": "√2" },
+      { "key": "D", "text": "16" }
+    ],
+    "answer": "A", "solution": "标准方程 x²+y²=r²，r²=4，所以 r=2",
+    "b": -0.4, "g": 0.25,
+    "cov": [{ "kp": "HM25", "w": 1 }]
+  },
+  {
+    "id": "HM-19", "branch": "解析几何", "kind": "single", "level": 2,
+    "stem": "椭圆 x²/25 + y²/9 = 1 的焦距是",
+    "options": [
+      { "key": "A", "text": "4" },
+      { "key": "B", "text": "6" },
+      { "key": "C", "text": "8" },
+      { "key": "D", "text": "10" }
+    ],
+    "answer": "C", "solution": "a²=25，b²=9，c²=a²−b²=16，c=4，焦距 2c=8",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "HM26", "w": 1 }],
+    "trap": [{ "opt": "A", "kp": "HM26", "lr": 0.4 }]
+  },
+  {
+    "id": "HM-20", "branch": "解析几何", "kind": "single", "level": 2,
+    "stem": "抛物线 y²=4x 的焦点坐标是",
+    "options": [
+      { "key": "A", "text": "(1,0)" },
+      { "key": "B", "text": "(0,1)" },
+      { "key": "C", "text": "(2,0)" },
+      { "key": "D", "text": "(4,0)" }
+    ],
+    "answer": "A", "solution": "y²=2px 中 2p=4，p=2，焦点为 (p/2,0)=(1,0)",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM28", "w": 1 }]
+  },
+  {
+    "id": "HM-21", "branch": "概率统计", "kind": "single", "level": 2,
+    "stem": "(x+1)⁵ 的展开式中，x² 的系数是",
+    "options": [
+      { "key": "A", "text": "5" },
+      { "key": "B", "text": "10" },
+      { "key": "C", "text": "15" },
+      { "key": "D", "text": "20" }
+    ],
+    "answer": "B", "solution": "通项 C(5,k)x^k，x² 的系数为 C(5,2)=10",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "HM30", "w": 1 }]
+  },
+  {
+    "id": "HM-22", "branch": "概率统计", "kind": "single", "level": 1,
+    "stem": "掷一枚均匀骰子，出现偶数点的概率是",
+    "options": [
+      { "key": "A", "text": "1/6" },
+      { "key": "B", "text": "1/3" },
+      { "key": "C", "text": "1/2" },
+      { "key": "D", "text": "2/3" }
+    ],
+    "answer": "C", "solution": "偶数点有 2、4、6 共 3 个，P=3/6=1/2",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "HM31", "w": 1 }]
+  },
+  {
+    "id": "HM-23", "branch": "导数", "kind": "single", "level": 1,
+    "stem": "函数 f(x)=x² 的导数是",
+    "options": [
+      { "key": "A", "text": "2x" },
+      { "key": "B", "text": "x" },
+      { "key": "C", "text": "x²" },
+      { "key": "D", "text": "2" }
+    ],
+    "answer": "A", "solution": "由幂函数求导公式 (xⁿ)'=nxⁿ⁻¹，得 (x²)'=2x",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "HM34", "w": 1 }]
+  },
+  {
+    "id": "HM-24", "branch": "导数", "kind": "single", "level": 2,
+    "stem": "函数 f(x)=x²−2x 的单调递减区间是",
+    "options": [
+      { "key": "A", "text": "(−∞,1)" },
+      { "key": "B", "text": "(1,+∞)" },
+      { "key": "C", "text": "(−∞,−1)" },
+      { "key": "D", "text": "(0,2)" }
+    ],
+    "answer": "A", "solution": "f'(x)=2x−2，令 f'(x)<0 得 x<1，所以递减区间为 (−∞,1)",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM35", "w": 1 }]
+  },
+  {
+    "id": "HM-25", "branch": "向量与复数", "kind": "single", "level": 1,
+    "stem": "已知向量 a=(1,2)，b=(3,−1)，则 a·b=",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "5" },
+      { "key": "C", "text": "7" },
+      { "key": "D", "text": "−1" }
+    ],
+    "answer": "A", "solution": "数量积等于对应坐标乘积之和：1×3+2×(−1)=1",
+    "b": -0.1, "g": 0.25,
+    "cov": [{ "kp": "HM37", "w": 1 }]
+  },
+  {
+    "id": "HM-26", "branch": "向量与复数", "kind": "single", "level": 2,
+    "stem": "复数 i³ 的值是",
+    "options": [
+      { "key": "A", "text": "i" },
+      { "key": "B", "text": "−i" },
+      { "key": "C", "text": "1" },
+      { "key": "D", "text": "−1" }
+    ],
+    "answer": "B", "solution": "i²=−1，i³=i²·i=−i",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "HM38", "w": 1 }]
+  },
+  {
+    "id": "HM-27", "branch": "思想方法", "kind": "single", "level": 3,
+    "stem": "用函数与方程思想解方程 f(x)=0，本质上是",
+    "options": [
+      { "key": "A", "text": "求函数 y=f(x) 图象与 x 轴交点的横坐标" },
+      { "key": "B", "text": "求函数 y=f(x) 的最大值" },
+      { "key": "C", "text": "求函数 y=f(x) 的对称轴" },
+      { "key": "D", "text": "判断函数的奇偶性" }
+    ],
+    "answer": "A", "solution": "方程 f(x)=0 的根就是函数 y=f(x) 的零点，即图象与 x 轴交点的横坐标",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "HM39", "w": 1 }]
+  },
+  {
+    "id": "HM-28", "branch": "思想方法", "kind": "single", "level": 3,
+    "stem": "不等式 x²−2x<0 的解集是",
+    "options": [
+      { "key": "A", "text": "(0,2)" },
+      { "key": "B", "text": "(−∞,0)∪(2,+∞)" },
+      { "key": "C", "text": "(−2,0)" },
+      { "key": "D", "text": "(2,+∞)" }
+    ],
+    "answer": "A", "solution": "对应方程 x²−2x=0 的根为 0 和 2，开口向上，函数值小于 0 的区间在两根之间，即 (0,2)",
+    "b": 0.4, "g": 0.25,
+    "cov": [{ "kp": "HM40", "w": 0.8 }, { "kp": "HM25", "w": 0.2 }]
+  },
+  {
+    "id": "HM-29", "branch": "集合与逻辑", "kind": "single", "level": 2,
+    "stem": "已知集合 A={x|−1<x<2}，B={x|x≥0}，则 A∩B=",
+    "options": [
+      { "key": "A", "text": "[0,2)" },
+      { "key": "B", "text": "(−1,0]" },
+      { "key": "C", "text": "(0,2)" },
+      { "key": "D", "text": "[−1,2)" }
+    ],
+    "answer": "A", "solution": "A 与 B 的公共部分是 0≤x<2，即 [0,2)",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "HM01", "w": 1 }]
+  },
+  {
+    "id": "HM-30", "branch": "集合与逻辑", "kind": "single", "level": 3,
+    "stem": "命题“若 x>1，则 x>0”的逆否命题是",
+    "options": [
+      { "key": "A", "text": "若 x≤0，则 x≤1" },
+      { "key": "B", "text": "若 x>0，则 x>1" },
+      { "key": "C", "text": "若 x≤1，则 x≤0" },
+      { "key": "D", "text": "若 x>1，则 x≤0" }
+    ],
+    "answer": "A", "solution": "逆否命题是“否定结论推出否定条件”：若 x≤0，则 x≤1",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "HM02", "w": 0.8 }, { "kp": "HM03", "w": 0.2 }]
+  },
+  {
+    "id": "HM-31", "branch": "三角", "kind": "single", "level": 2,
+    "stem": "函数 y=2sin x 的最大值是",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "2" },
+      { "key": "C", "text": "4" },
+      { "key": "D", "text": "π" }
+    ],
+    "answer": "B", "solution": "sin x 的最大值为 1，所以 y=2sin x 的最大值为 2",
+    "b": -0.1, "g": 0.25,
+    "cov": [{ "kp": "HM12", "w": 1 }]
+  },
+  {
+    "id": "HM-32", "branch": "数列", "kind": "single", "level": 2,
+    "stem": "等差数列 {aₙ} 中，a₁=1，a₃=5，则 a₁₀=",
+    "options": [
+      { "key": "A", "text": "15" },
+      { "key": "B", "text": "19" },
+      { "key": "C", "text": "21" },
+      { "key": "D", "text": "23" }
+    ],
+    "answer": "B", "solution": "a₃=a₁+2d，得 d=2；a₁₀=a₁+9d=1+18=19",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM16", "w": 1 }]
+  },
+  {
+    "id": "HM-33", "branch": "数列", "kind": "single", "level": 2,
+    "stem": "等比数列 {aₙ} 中，a₂=6，a₃=12，则 a₁=",
+    "options": [
+      { "key": "A", "text": "2" },
+      { "key": "B", "text": "3" },
+      { "key": "C", "text": "4" },
+      { "key": "D", "text": "6" }
+    ],
+    "answer": "B", "solution": "公比 q=a₃/a₂=2，a₁=a₂/q=3",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM17", "w": 1 }]
+  },
+  {
+    "id": "HM-34", "branch": "立体几何", "kind": "single", "level": 1,
+    "stem": "棱长为 2 的正方体，体积是",
+    "options": [
+      { "key": "A", "text": "4" },
+      { "key": "B", "text": "6" },
+      { "key": "C", "text": "8" },
+      { "key": "D", "text": "12" }
+    ],
+    "answer": "C", "solution": "正方体体积 V=a³=2³=8",
+    "b": -0.4, "g": 0.25,
+    "cov": [{ "kp": "HM20", "w": 1 }]
+  },
+  {
+    "id": "HM-35", "branch": "立体几何", "kind": "single", "level": 2,
+    "stem": "直线与平面平行的判定定理是",
+    "options": [
+      { "key": "A", "text": "平面外一条直线与此平面内一条直线平行" },
+      { "key": "B", "text": "平面内一条直线与此平面外一条直线垂直" },
+      { "key": "C", "text": "直线与平面内两条直线都平行" },
+      { "key": "D", "text": "直线与平面没有公共点且与平面垂直" }
+    ],
+    "answer": "A", "solution": "线面平行判定：平面外一条直线与平面内一条直线平行，则该直线与此平面平行",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM22", "w": 1 }]
+  },
+  {
+    "id": "HM-36", "branch": "立体几何", "kind": "single", "level": 2,
+    "stem": "半径为 R 的球，表面积是",
+    "options": [
+      { "key": "A", "text": "πR²" },
+      { "key": "B", "text": "2πR²" },
+      { "key": "C", "text": "4πR²" },
+      { "key": "D", "text": "(4/3)πR³" }
+    ],
+    "answer": "C", "solution": "球表面积 S=4πR²；球的体积是 (4/3)πR³",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "HM20", "w": 1 }]
+  },
+  {
+    "id": "HM-37", "branch": "解析几何", "kind": "single", "level": 1,
+    "stem": "直线 y=2x+1 的斜率是",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "2" },
+      { "key": "C", "text": "−2" },
+      { "key": "D", "text": "1/2" }
+    ],
+    "answer": "B", "solution": "斜截式 y=kx+b 中 k 为斜率，所以斜率为 2",
+    "b": -0.4, "g": 0.25,
+    "cov": [{ "kp": "HM25", "w": 1 }]
+  },
+  {
+    "id": "HM-38", "branch": "解析几何", "kind": "single", "level": 3,
+    "stem": "双曲线 x²/9 − y²/16 = 1 的渐近线方程是",
+    "options": [
+      { "key": "A", "text": "y=±(3/4)x" },
+      { "key": "B", "text": "y=±(4/3)x" },
+      { "key": "C", "text": "y=±(9/16)x" },
+      { "key": "D", "text": "y=±(16/9)x" }
+    ],
+    "answer": "B", "solution": "a²=9，b²=16，a=3，b=4，渐近线 y=±(b/a)x=±(4/3)x",
+    "b": 0.4, "g": 0.25,
+    "cov": [{ "kp": "HM27", "w": 1 }]
+  },
+  {
+    "id": "HM-39", "branch": "概率统计", "kind": "single", "level": 2,
+    "stem": "从 1、2、3 中任取两个不同的数，两数之和为偶数的概率是",
+    "options": [
+      { "key": "A", "text": "1/3" },
+      { "key": "B", "text": "1/2" },
+      { "key": "C", "text": "2/3" },
+      { "key": "D", "text": "1" }
+    ],
+    "answer": "A", "solution": "三种取法：1+2=3、1+3=4、2+3=5，只有一种和为偶数，概率 1/3",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM31", "w": 1 }]
+  },
+  {
+    "id": "HM-40", "branch": "概率统计", "kind": "single", "level": 1,
+    "stem": "数据 2、4、6、8 的平均数是",
+    "options": [
+      { "key": "A", "text": "4" },
+      { "key": "B", "text": "5" },
+      { "key": "C", "text": "6" },
+      { "key": "D", "text": "8" }
+    ],
+    "answer": "B", "solution": "平均数=(2+4+6+8)/4=20/4=5",
+    "b": -0.4, "g": 0.25,
+    "cov": [{ "kp": "HM33", "w": 1 }]
+  },
+  {
+    "id": "HM-41", "branch": "概率统计", "kind": "single", "level": 3,
+    "stem": "随机变量 X 服从二项分布 B(3, 1/2)，则 E(X)=",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "1.5" },
+      { "key": "C", "text": "2" },
+      { "key": "D", "text": "3" }
+    ],
+    "answer": "B", "solution": "二项分布的期望 E(X)=np=3×1/2=1.5",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "HM32", "w": 1 }]
+  },
+  {
+    "id": "HM-42", "branch": "导数", "kind": "single", "level": 1,
+    "stem": "函数 f(x)=x³ 的导数是",
+    "options": [
+      { "key": "A", "text": "3x²" },
+      { "key": "B", "text": "x²" },
+      { "key": "C", "text": "3x" },
+      { "key": "D", "text": "x³" }
+    ],
+    "answer": "A", "solution": "由 (xⁿ)'=nxⁿ⁻¹，得 (x³)'=3x²",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "HM34", "w": 1 }]
+  },
+  {
+    "id": "HM-43", "branch": "导数", "kind": "single", "level": 2,
+    "stem": "曲线 y=x² 在 x=1 处的切线斜率是",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "2" },
+      { "key": "C", "text": "3" },
+      { "key": "D", "text": "4" }
+    ],
+    "answer": "B", "solution": "y'=2x，x=1 时导数为 2，切线斜率为 2",
+    "b": 0.1, "g": 0.25,
+    "cov": [{ "kp": "HM34", "w": 0.8 }, { "kp": "HM35", "w": 0.2 }]
+  },
+  {
+    "id": "HM-44", "branch": "导数", "kind": "single", "level": 2,
+    "stem": "函数 f(x)=x³ 在实数集 R 上",
+    "options": [
+      { "key": "A", "text": "单调递增" },
+      { "key": "B", "text": "单调递减" },
+      { "key": "C", "text": "先增后减" },
+      { "key": "D", "text": "不具单调性" }
+    ],
+    "answer": "A", "solution": "f'(x)=3x²≥0，且只在 x=0 处为 0，所以 f(x) 在 R 上单调递增",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "HM35", "w": 1 }]
+  },
+  {
+    "id": "HM-45", "branch": "向量与复数", "kind": "single", "level": 1,
+    "stem": "向量 a=(1,2) 的模是",
+    "options": [
+      { "key": "A", "text": "3" },
+      { "key": "B", "text": "√5" },
+      { "key": "C", "text": "5" },
+      { "key": "D", "text": "√3" }
+    ],
+    "answer": "B", "solution": "|a|=√(1²+2²)=√5",
+    "b": -0.2, "g": 0.25,
+    "cov": [{ "kp": "HM37", "w": 1 }]
+  },
+  {
+    "id": "HM-46", "branch": "向量与复数", "kind": "single", "level": 1,
+    "stem": "(1+i)+(2−i) 的值是",
+    "options": [
+      { "key": "A", "text": "3" },
+      { "key": "B", "text": "3+2i" },
+      { "key": "C", "text": "1+2i" },
+      { "key": "D", "text": "−1" }
+    ],
+    "answer": "A", "solution": "实部相加 1+2=3，虚部 i−i=0，结果为 3",
+    "b": -0.3, "g": 0.25,
+    "cov": [{ "kp": "HM38", "w": 1 }]
+  },
+  {
+    "id": "HM-47", "branch": "向量与复数", "kind": "single", "level": 2,
+    "stem": "复数 z=1+i 的模是",
+    "options": [
+      { "key": "A", "text": "1" },
+      { "key": "B", "text": "√2" },
+      { "key": "C", "text": "2" },
+      { "key": "D", "text": "2i" }
+    ],
+    "answer": "B", "solution": "|z|=√(1²+1²)=√2",
+    "b": 0, "g": 0.25,
+    "cov": [{ "kp": "HM38", "w": 1 }]
+  },
+  {
+    "id": "HM-48", "branch": "思想方法", "kind": "single", "level": 2,
+    "stem": "不等式 |x−1|<2 的解集是",
+    "options": [
+      { "key": "A", "text": "(−1,3)" },
+      { "key": "B", "text": "(−3,1)" },
+      { "key": "C", "text": "(1,3)" },
+      { "key": "D", "text": "(−∞,3)" }
+    ],
+    "answer": "A", "solution": "|x−1|<2 表示数轴上到 1 的距离小于 2 的点，即 −1<x<3",
+    "b": 0.2, "g": 0.25,
+    "cov": [{ "kp": "HM40", "w": 1 }]
+  },
+  {
+    "id": "HM-49", "branch": "思想方法", "kind": "single", "level": 3,
+    "stem": "解关于 x 的方程 ax=1 时，正确的分类是",
+    "options": [
+      { "key": "A", "text": "按 a=0 与 a≠0 两种情况讨论" },
+      { "key": "B", "text": "直接得 x=1/a，不必讨论" },
+      { "key": "C", "text": "按 x>0 与 x<0 讨论" },
+      { "key": "D", "text": "按 a>1 与 a<1 讨论" }
+    ],
+    "answer": "A", "solution": "a=0 时方程无解；a≠0 时 x=1/a，含参方程要按参数是否为零分类",
+    "b": 0.4, "g": 0.25,
+    "cov": [{ "kp": "HM40", "w": 0.8 }, { "kp": "HM39", "w": 0.2 }]
+  },
+  {
+    "id": "HM-50", "branch": "思想方法", "kind": "single", "level": 3,
+    "stem": "方程 x²−2x+1=0 的根，可以看作函数 y=x²−2x+1 的",
+    "options": [
+      { "key": "A", "text": "零点" },
+      { "key": "B", "text": "最大值" },
+      { "key": "C", "text": "对称轴" },
+      { "key": "D", "text": "顶点纵坐标" }
+    ],
+    "answer": "A", "solution": "方程的根就是函数值为 0 时自变量的值，即函数图象与 x 轴交点的横坐标（零点）",
+    "b": 0.3, "g": 0.25,
+    "cov": [{ "kp": "HM39", "w": 1 }]
+  }
+]
