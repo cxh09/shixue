@@ -211,20 +211,20 @@ Future<List<String>> pickMultiImages() async {
 bool get _isDesktop =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-Future<String?> exportFile(String name, String content) async {
+Future<String?> exportFile(String name, Uint8List bytes) async {
   if (!_isDesktop || Platform.isWindows) {
-    return Native.exportFile(name, content);
+    return Native.exportFile(name, bytes);
   }
   final loc = await fs.getSaveLocation(
     suggestedName: name,
     acceptedTypeGroups: const [
-      fs.XTypeGroup(label: 'JSON 文件', extensions: ['json']),
+      fs.XTypeGroup(label: '备份文件', extensions: ['zip']),
     ],
   );
   if (loc == null) return null;
   var path = loc.path;
-  if (!path.toLowerCase().endsWith('.json')) path = '$path.json';
-  await File(path).writeAsString(content, flush: true);
+  if (!path.toLowerCase().endsWith('.zip')) path = '$path.zip';
+  await File(path).writeAsBytes(bytes, flush: true);
   return path;
 }
 
@@ -238,15 +238,15 @@ Future<PickedDoc?> pickDocument() async {
   return PickedDoc(name, bytes);
 }
 
-Future<String?> importFile() async {
+Future<Uint8List?> importFile() async {
   if (!_isDesktop || Platform.isWindows) return Native.importFile();
   final f = await fs.openFile(
     acceptedTypeGroups: const [
-      fs.XTypeGroup(label: 'JSON 备份文件', extensions: ['json']),
+      fs.XTypeGroup(label: '备份文件', extensions: ['zip', 'json']),
     ],
   );
   if (f == null) return null;
-  return await f.readAsString();
+  return await f.readAsBytes();
 }
 
 Future<bool> downloadImageBytes(String name, Uint8List bytes) async => false;

@@ -61,6 +61,8 @@ dependencies:
   flutter_inappwebview_platform_interface: ^1.3.0
   # 对话文档预览：PDF / Word / Excel 本地文件查看
   flutter_preview_file: ^0.0.9
+  # 备份文件打包：导出 zip（内含 backup.json），导入兼容 zip 与旧版裸 JSON
+  archive: ^3.6.1
 
   material_ui: any
 dev_dependencies:

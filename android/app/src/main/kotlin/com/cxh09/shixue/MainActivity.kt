@@ -71,7 +71,7 @@ class MainActivity : FlutterActivity() {
 
     /* ---------- 导出 / 导入 ---------- */
     private var pendingExportResult: MethodChannel.Result? = null
-    private var pendingExportContent: String? = null
+    private var pendingExportBytes: ByteArray? = null
     private var pendingImportResult: MethodChannel.Result? = null
     private var pendingDocResult: MethodChannel.Result? = null
 
@@ -141,8 +141,8 @@ class MainActivity : FlutterActivity() {
                     )
                     "share" -> handleShare(call.argument<String>("text") ?: "", result)
                     "exportFile" -> handleExport(
-                        call.argument<String>("name") ?: "shixue-data.json",
-                        call.argument<String>("content") ?: "",
+                        call.argument<String>("name") ?: "shixue-backup.zip",
+                        call.argument<ByteArray>("bytes") ?: ByteArray(0),
                         result
                     )
                     "importFile" -> handleImport(result)
@@ -595,25 +595,25 @@ class MainActivity : FlutterActivity() {
      * 发起系统文件选择器。若上一次调用因 Activity 重建而遗留（pending 对象属于旧引擎、
      * 其 Result 已失效），先明确结束旧调用再发起，避免「上一个导出尚未完成」永久卡死。
      */
-    private fun handleExport(name: String, content: String, result: MethodChannel.Result) {
+    private fun handleExport(name: String, bytes: ByteArray, result: MethodChannel.Result) {
         if (pendingExportResult != null) {
             val old = pendingExportResult
             pendingExportResult = null
-            pendingExportContent = null
+            pendingExportBytes = null
             old?.error("export", "导出已中断，请重试", null)
         }
         try {
             pendingExportResult = result
-            pendingExportContent = content
+            pendingExportBytes = bytes
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
+                type = "application/zip"
                 putExtra(Intent.EXTRA_TITLE, name)
             }
             startActivityForResult(intent, REQ_EXPORT)
         } catch (e: Throwable) {
             pendingExportResult = null
-            pendingExportContent = null
+            pendingExportBytes = null
             result.error("export", "无法打开文件保存界面", null)
         }
     }
@@ -631,7 +631,7 @@ class MainActivity : FlutterActivity() {
                 type = "*/*"
                 putExtra(
                     Intent.EXTRA_MIME_TYPES,
-                    arrayOf("application/json", "text/plain", "application/octet-stream")
+                    arrayOf("application/zip", "application/json", "text/plain", "application/octet-stream")
                 )
             }
             startActivityForResult(intent, REQ_IMPORT)
@@ -1131,17 +1131,17 @@ class MainActivity : FlutterActivity() {
             }
             REQ_EXPORT -> {
                 val r = pendingExportResult
-                val content = pendingExportContent
+                val bytes = pendingExportBytes
                 restoreExportUri = null
                 pendingRestoreExport = false
                 pendingExportResult = null
-                pendingExportContent = null
+                pendingExportBytes = null
                 if (r == null) return
                 val uri = data?.data
-                if (resultCode == Activity.RESULT_OK && uri != null && content != null) {
+                if (resultCode == Activity.RESULT_OK && uri != null && bytes != null) {
                     try {
                         contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                            out.write(content.toByteArray(Charsets.UTF_8))
+                            out.write(bytes)
                             out.flush()
                         }
                         r.success("已导出到所选位置")
@@ -1164,10 +1164,10 @@ class MainActivity : FlutterActivity() {
                 val uri = data?.data
                 if (resultCode == Activity.RESULT_OK && uri != null) {
                     try {
-                        val text = contentResolver.openInputStream(uri)?.use { ins ->
-                            String(ins.readBytes(), Charsets.UTF_8)
+                        val bytes = contentResolver.openInputStream(uri)?.use { ins ->
+                            ins.readBytes()
                         }
-                        r.success(text)
+                        r.success(bytes)
                     } catch (e: Throwable) {
                         r.error("import", "读取文件失败", null)
                     }

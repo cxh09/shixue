@@ -565,33 +565,23 @@ void FlutterWindow::HandleNativeMethod(
     const std::wstring name = SanitizeFileName(title);
 
     if (method == "exportFile") {
-      std::string content;
-      if (args != nullptr) {
-        const auto cit = args->find(flutter::EncodableValue("content"));
-        if (cit != args->end()) {
-          if (const auto* v = std::get_if<std::string>(&cit->second)) {
-            content = *v;
-          }
-        }
-      }
       const std::vector<COMDLG_FILTERSPEC> filters = {
-          {L"JSON \u5907\u4EFD\u6587\u4EF6", L"*.json"}, {L"\u6240\u6709\u6587\u4EF6", L"*"}};
+          {L"\u5907\u4EFD\u6587\u4EF6", L"*.zip"}, {L"\u6240\u6709\u6587\u4EF6", L"*"}};
       std::wstring path;
       if (!ShowNativeFileDialog(GetHandle(), true, L"\u5BFC\u51FA\u5907\u4EFD", name, filters,
                                 &path)) {
         result->Success(flutter::EncodableValue());
         return;
       }
-      if (path.find(L'.') == std::wstring::npos) path += L".json";
-      const std::vector<uint8_t> data(content.begin(), content.end());
-      result->Success(flutter::EncodableValue(WriteBytes(path, data)
+      if (path.find(L'.') == std::wstring::npos) path += L".zip";
+      result->Success(flutter::EncodableValue(WriteBytes(path, bytes)
                                                   ? WideToUtf8(path)
                                                   : std::string()));
       return;
     }
     if (method == "importFile") {
       const std::vector<COMDLG_FILTERSPEC> filters = {
-          {L"JSON \u5907\u4EFD\u6587\u4EF6", L"*.json"}, {L"\u6240\u6709\u6587\u4EF6", L"*"}};
+          {L"\u5907\u4EFD\u6587\u4EF6", L"*.zip;*.json"}, {L"\u6240\u6709\u6587\u4EF6", L"*"}};
       std::wstring path;
       if (!ShowNativeFileDialog(GetHandle(), false, L"\u5BFC\u5165\u5907\u4EFD", L"", filters,
                                 &path)) {
@@ -603,9 +593,8 @@ void FlutterWindow::HandleNativeMethod(
         result->Success(flutter::EncodableValue());
         return;
       }
-      result->Success(flutter::EncodableValue(
-          std::string(reinterpret_cast<const char*>(data.data()),
-                      data.size())));
+      // 以字节回传（zip 为二进制）；Dart 侧自动识别 zip / 旧版裸 JSON
+      result->Success(flutter::EncodableValue(data));
       return;
     }
     if (method == "pickDocument") {

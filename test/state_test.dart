@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:shixue_ai/models.dart';
@@ -125,18 +127,23 @@ void main() {
       DailyQuestion(id: 'd1', kp: '函数', stem: '每日题 1', reason: '理由')
     ];
 
-    String? captured;
+    Uint8List? capturedZip;
     var exportedName = '';
-    AppStore.debugExportFile = (name, content) async {
+    AppStore.debugExportFile = (name, bytes) async {
       exportedName = name;
-      captured = content;
+      capturedZip = bytes;
       return '/download/$name';
     };
 
-    // 导出必须是完整备份：始终包含图片与 HTML 演示源码
+    // 导出必须是完整备份：始终包含图片与 HTML 演示源码；文件为 zip 包
     await app.exportData();
     expect(exportedName, startsWith('拾学AI-备份-'));
-    final full = jsonDecode(captured!) as Map<String, dynamic>;
+    expect(exportedName, endsWith('.zip'));
+    final zip = ZipDecoder().decodeBytes(capturedZip!);
+    final jsonText = utf8.decode(
+      zip.files.firstWhere((f) => f.name == 'backup.json').content as List<int>,
+    );
+    final full = jsonDecode(jsonText) as Map<String, dynamic>;
     expect(full['version'], kAppVersion);
     expect(full.containsKey('app'), true);
     expect((full['settings'] as Map).containsKey('llmKey'), false);
@@ -152,7 +159,7 @@ void main() {
     expect((full['daily'] as Map)['offset'], 3);
     expect(((full['daily'] as Map)['ai'] as List).length, 1);
     expect(app.toast.text, '已导出');
-    expect(captured!.length, greaterThan(0));
+    expect(capturedZip!.length, greaterThan(0));
 
     // 3) 导入含图片的备份（强制覆盖恢复）：恢复答疑与每日题，保留本机 Key，切到浅色主题
     final backup = jsonEncode({

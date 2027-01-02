@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,7 +43,21 @@ void main() {
     expect(isBackupQrContent('https://example.com/other'), false);
     expect(isBackupQrContent('https://192.168.1.5:8443/shixue-backup/'), false);
     expect(isBackupQrContent('wifi:abc'), false);
-    expect(backupFileName(DateTime(2026, 3, 5)), '拾学AI-备份-20260305.json');
+    expect(backupFileName(DateTime(2026, 3, 5)), '拾学AI-备份-20260305.zip');
+  });
+
+  test('备份打包：zip 往返解包，兼容旧版裸 JSON，坏字节拒绝', () async {
+    final app = await _freshApp();
+    final json = jsonEncode({'app': 'shixue-ai', 'version': '9.9.9'});
+    final zip = app.stZipBackup(json);
+    // zip 魔数 PK
+    expect(zip[0], 0x50);
+    expect(zip[1], 0x4B);
+    expect(app.stUnzipBackup(zip), json);
+    // 旧版裸 JSON 仍可导入
+    expect(app.stUnzipBackup(Uint8List.fromList(utf8.encode(json))), json);
+    // 无效字节拒绝
+    expect(app.stUnzipBackup(Uint8List.fromList([1, 2, 3, 4])), isNull);
   });
 
   test('储存空间：分区统计与按分区清除', () async {

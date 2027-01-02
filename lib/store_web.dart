@@ -219,9 +219,9 @@ Future<PickedDoc?> pickDocument() async {
   }
 }
 
-Future<String?> exportFile(String name, String content) async {
+Future<String?> exportFile(String name, Uint8List bytes) async {
   try {
-    final blob = html.Blob([content], 'application/json;charset=utf-8');
+    final blob = html.Blob([bytes], 'application/zip');
     final url = html.Url.createObjectUrlFromBlob(blob);
     final anchor = html.AnchorElement(href: url)
       ..download = name
@@ -236,21 +236,25 @@ Future<String?> exportFile(String name, String content) async {
   }
 }
 
-Future<String?> importFile() async {
+Future<Uint8List?> importFile() async {
   try {
-    final files = await _chooseFiles('.json,application/json');
+    final files = await _chooseFiles('.zip,.json,application/zip,application/json');
     if (files.isEmpty) return null;
     final file = files.first;
     final reader = html.FileReader();
-    final completer = Completer<String?>();
+    final completer = Completer<Uint8List?>();
     reader.onLoadEnd.listen((_) {
       final r = reader.result;
-      completer.complete(r is String ? r : null);
+      if (r is ByteBuffer) {
+        completer.complete(r.asUint8List());
+      } else {
+        completer.complete(null);
+      }
     });
     reader.onError.listen((_) {
       if (!completer.isCompleted) completer.complete(null);
     });
-    reader.readAsText(file, 'utf-8');
+    reader.readAsArrayBuffer(file);
     return await completer.future;
   } catch (_) {
     return null;

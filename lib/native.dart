@@ -124,21 +124,22 @@ class Native {
     } catch (e) { logIgnored(e); }
   }
 
-  /// 通过系统文件选择器导出文本文件；返回保存位置描述，取消时返回 null
-  static Future<String?> exportFile(String name, String content) async {
+  /// 通过系统文件选择器导出二进制文件（备份 zip）；返回保存位置描述，取消时返回 null
+  static Future<String?> exportFile(String name, Uint8List bytes) async {
     try {
       return await _ch.invokeMethod<String>('exportFile', {
         'name': name,
-        'content': content,
+        'bytes': bytes,
       });
     } catch (_) {
       return null;
     }
   }
 
-  static Future<String?> importFile() async {
+  /// 通过系统文件选择器选择备份文件（zip / json）；返回原始字节，取消时返回 null
+  static Future<Uint8List?> importFile() async {
     try {
-      return await _ch.invokeMethod<String>('importFile');
+      return await _ch.invokeMethod<Uint8List>('importFile');
     } catch (_) {
       return null;
     }

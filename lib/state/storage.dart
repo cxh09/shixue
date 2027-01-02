@@ -1,7 +1,9 @@
 import 'dart:async';
 import '../state.dart';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 
 import '../backup_qr_core.dart';
 import '../models.dart';
@@ -333,11 +335,12 @@ extension StateStorage on AppState {
   }
 
   /// 导出备份文件（默认完整备份；可传精简选项）
+  /// 文件为 zip 包（内含 backup.json，deflate 压缩可抵消 base64 图片膨胀）。
   Future<void> exportData([BackupExportOptions options = BackupExportOptions.full]) async {
     final name = backupFileName(DateTime.now());
     try {
       final content = buildBackupJson(options);
-      final r = await AppStore.exportFile(name, content);
+      final r = await AppStore.exportFile(name, stZipBackup(content));
       if (r == null) {
         stToast('已取消导出');
         return;
@@ -350,11 +353,57 @@ extension StateStorage on AppState {
 
   Future<void> importData() async {
     try {
-      final text = await AppStore.importFile();
-      if (text == null) return;
+      final bytes = await AppStore.importFile();
+      if (bytes == null) return;
+      final text = stUnzipBackup(bytes);
+      if (text == null) {
+        stToast('备份文件格式无效', 'warning');
+        return;
+      }
       await importBackupText(text);
     } catch (e) {
       stToast('导入失败', 'warning');
+    }
+  }
+
+  /// 备份 JSON 打包成 zip（内含 backup.json，deflate 压缩；
+  /// base64 图片膨胀约 33%，zip 可基本收回）
+  Uint8List stZipBackup(String json) {
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('backup.json', json));
+    return Uint8List.fromList(ZipEncoder().encode(archive)!);
+  }
+
+  /// 解开备份文件字节：zip 包提取 backup.json（兼容任意 .json 条目），
+  /// 旧版裸 JSON 原样返回；无效内容返回 null。
+  String? stUnzipBackup(Uint8List bytes) {
+    final isZip = bytes.length >= 4 &&
+        bytes[0] == 0x50 &&
+        bytes[1] == 0x4B &&
+        (bytes[2] == 0x03 || bytes[2] == 0x05 || bytes[2] == 0x07);
+    if (!isZip) {
+      try {
+        final t = utf8.decode(bytes);
+        return t.trim().startsWith('{') ? t : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    try {
+      final archive = ZipDecoder().decodeBytes(bytes);
+      ArchiveFile? pick;
+      for (final f in archive.files) {
+        final n = f.name.toLowerCase();
+        if (n == 'backup.json') {
+          pick = f;
+          break;
+        }
+        if (pick == null && n.endsWith('.json')) pick = f;
+      }
+      if (pick == null) return null;
+      return utf8.decode(pick.content as List<int>);
+    } catch (_) {
+      return null;
     }
   }
 

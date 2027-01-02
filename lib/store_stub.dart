@@ -26,9 +26,9 @@ Future<List<String>> pickMultiImages() async => const [];
 
 Future<PickedDoc?> pickDocument() async => null;
 
-Future<String?> exportFile(String name, String content) async => null;
+Future<String?> exportFile(String name, Uint8List bytes) async => null;
 
-Future<String?> importFile() async => null;
+Future<Uint8List?> importFile() async => null;
 
 Future<bool> downloadImageBytes(String name, Uint8List bytes) async => false;
 

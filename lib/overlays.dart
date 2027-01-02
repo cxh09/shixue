@@ -2409,7 +2409,7 @@ class _DataSheetState extends State<_DataSheet> {
           key: const ValueKey('backup-file-import'),
           icon: LucideIcons.chevronsUpDown,
           title: '从文件导入备份',
-          sub: '选择之前导出的备份 JSON 文件恢复（本机已有数据时自动合并）',
+          sub: '选择之前导出的备份 zip 文件恢复（旧版 JSON 也能导入；本机已有数据时自动合并）',
           onTap: app.importData,
         ),
         Padding(

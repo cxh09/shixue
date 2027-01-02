@@ -62,14 +62,15 @@ class AppStore {
       impl.docPreviewExists(path);
 
   /// 仅测试注入：非空时替代平台实现，便于在单测里验证备份内容与导入流程
-  static Future<String?> Function(String name, String content)? debugExportFile;
-  static Future<String?> Function()? debugImportFile;
+  static Future<String?> Function(String name, Uint8List bytes)?
+  debugExportFile;
+  static Future<Uint8List?> Function()? debugImportFile;
 
-  /// 导出文本文件；返回保存位置描述，取消时返回 null
-  static Future<String?> exportFile(String name, String content) =>
+  /// 导出二进制文件（备份 zip）；返回保存位置描述，取消时返回 null
+  static Future<String?> exportFile(String name, Uint8List bytes) =>
       debugExportFile != null
-      ? debugExportFile!(name, content)
-      : impl.exportFile(name, content);
+      ? debugExportFile!(name, bytes)
+      : impl.exportFile(name, bytes);
 
   /// 测试注入：替代浏览器端图片下载，便于验证生成图片后的保存流程
   static Future<bool> Function(String name, Uint8List bytes)? debugDownloadImage;
@@ -80,8 +81,8 @@ class AppStore {
       ? debugDownloadImage!(name, bytes)
       : impl.downloadImageBytes(name, bytes);
 
-  /// 选择并读取文本文件；取消时返回 null
-  static Future<String?> importFile() =>
+  /// 选择备份文件（zip / 旧版 json）并读取原始字节；取消时返回 null
+  static Future<Uint8List?> importFile() =>
       debugImportFile != null ? debugImportFile!() : impl.importFile();
 
   /// 把自动备份写进应用私有目录（不弹系统界面）；返回文件路径

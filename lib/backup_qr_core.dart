@@ -41,8 +41,8 @@ String? normalizeBackupQrContent(String raw) {
   return isBackupQrContent(t) ? t : null;
 }
 
-/// 备份文件名（导出文件与二维码传输共用）
+/// 备份文件名（导出文件用；二维码传输不带文件名，共用同一前缀）
 String backupFileName(DateTime d) {
   String p(int n) => n.toString().padLeft(2, '0');
-  return '拾学AI-备份-${d.year}${p(d.month)}${p(d.day)}.json';
+  return '拾学AI-备份-${d.year}${p(d.month)}${p(d.day)}.zip';
 }
